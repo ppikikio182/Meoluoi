@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mèo Lười" />
   <meta name="theme-color" content="#6366f1" />
-  <title>Mèo Lười v3.2 — Không gian cá nhân, Cornell Note, Vision Board &amp; Lớp học</title>
+  <title>Mèo Lười v3.3 — Nhắn tin đồng bộ, Kết bạn, Riêng tư/Công khai &amp; Bảng xếp hạng</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
@@ -82,7 +82,7 @@
     // CẤU HÌNH KẾT NỐI BACKEND (Thay link /exec của Google Sheet hiện tại vào đây)
     // =========================================================================
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbzvfYlBNlWSSK3SKVoSMzG4VMw1SRydW_a4HTEI4Q2AlTLgsMMzcIxEdtX-M-Svhmsu/exec';
-    const APP_VERSION_LABEL = 'v3.2';
+    const APP_VERSION_LABEL = 'v3.3';
     const SOLE_ADMIN_USERNAMES = ['quanly_meoluoi', 'admin'];
     const SESSION_KEY = 'meo_luoi_session_v12';
     const LOCAL_DB_KEY = 'meo_luoi_local_db_v12';
@@ -118,6 +118,14 @@
     ];
     const BODY_SENSATIONS = ['Tỉnh táo', 'Tràn năng lượng', 'Buồn ngủ', 'Đau đầu nhẹ', 'Căng vai gáy', 'Thư giãn'];
 
+    const DEFAULT_PUBLIC_FIELDS = {
+      showLevelExp: true,
+      showBirthYear: true,
+      showStatus: true,
+      showInterests: true,
+      showBio: true,
+    };
+
     // =========================================================================
     // STATE KHỞI TẠO
     // =========================================================================
@@ -133,10 +141,11 @@
         profile: {
           birthYear: '',
           recoveryCode: '',
-          bio: 'Chào mừng tới trang cá nhân của mình trên Mèo Lười v3.2!',
+          bio: 'Chào mừng tới trang cá nhân của mình trên Mèo Lười v3.3!',
           interests: 'Đọc sách, Học tập, Âm nhạc',
           statusText: 'Đang tập trung phát triển bản thân',
           accountVisibility: 'public',
+          publicFields: { ...DEFAULT_PUBLIC_FIELDS },
           allowStrangerMessages: true,
         },
         nicknames: {},
@@ -163,26 +172,19 @@
         guideAcknowledged: true,
       },
       classes: [],
+      remoteLeaderboard: [],
+      remoteSocialUsers: {},
       selectedClassId: null,
       notifFilter: 'all',
       notesSubTab: 'cornell',
-      visionFilter: 'all',
       visionConnectFromId: null,
       visionDraggingId: null,
-      classReqSubmittedNotice: '',
-      showBirthYearReqForm: false,
-      birthYearReqSubmittedNotice: '',
-      friendSearchQuery: '',
-      chatSearchQuery: '',
-      chatBoxMode: 'friends',
       viewedProfileUsername: null,
       activeChatUsername: null,
       adminStats: null,
       selectedEmotions: [],
       selectedBody: [],
-      moodIntensity: 3,
-      pomoSec: 25 * 60,
-      pomoRunning: false,
+      isSyncingSocial: false,
     };
 
     // =========================================================================
@@ -410,6 +412,7 @@
         map[today] = used + actualGain;
         state.data.dailyExpMap = map;
         persistModule('dailyExpMap');
+        syncMyLeaderboardScore();
       }
       return actualGain;
     }
@@ -482,28 +485,48 @@
       const meUsername = String((state && state.user && state.user.username) || '').trim().toLowerCase();
       const map = new Map();
 
+      (state.remoteLeaderboard || []).forEach((item) => {
+        if (!item || !item.username) return;
+        const uname = String(item.username).trim().toLowerCase();
+        if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
+        map.set(uname, {
+          username: uname,
+          name: item.name || uname,
+          avatarEmoji: item.avatarEmoji || '🐱',
+          avatarUrl: item.avatarUrl || '',
+          totalExp: Math.max(0, Number(item.totalExp) || 0),
+          level: Math.max(1, Number(item.level) || 1),
+        });
+      });
+
       Object.values(db.users || {}).forEach((rec) => {
         if (!rec || !rec.user || !rec.user.username) return;
         if (isSoleAdminUser(rec.user)) return;
         const uname = String(rec.user.username).trim().toLowerCase();
         const stats = computeExpStatsForData(rec.data || {});
+        const existing = map.get(uname);
+        const bestExp = Math.max(existing ? existing.totalExp : 0, stats.totalExp);
+        const bestLv = Math.max(existing ? existing.level : 1, stats.level);
         map.set(uname, {
           username: uname,
-          name: rec.user.name || uname,
-          avatarEmoji: rec.user.avatarEmoji || '🐱',
-          totalExp: stats.totalExp,
-          level: stats.level,
+          name: rec.user.name || (existing && existing.name) || uname,
+          avatarEmoji: rec.user.avatarEmoji || (existing && existing.avatarEmoji) || '🐱',
+          avatarUrl: rec.user.avatarUrl || (existing && existing.avatarUrl) || '',
+          totalExp: bestExp,
+          level: bestLv,
         });
       });
 
       if (state && state.user && meUsername && !isSoleAdminUser(state.user)) {
         const myStats = computeExpStats();
+        const existingMe = map.get(meUsername);
         map.set(meUsername, {
           username: meUsername,
           name: state.user.name || meUsername,
           avatarEmoji: state.user.avatarEmoji || '🐱',
-          totalExp: myStats.totalExp,
-          level: myStats.level,
+          avatarUrl: state.user.avatarUrl || '',
+          totalExp: Math.max(myStats.totalExp, existingMe ? existingMe.totalExp : 0),
+          level: Math.max(myStats.level, existingMe ? existingMe.level : 1),
         });
       }
 
@@ -521,7 +544,7 @@
     }
 
     // =========================================================================
-    // LƯU TRỮ LOCAL & ĐỒNG BỘ GOOGLE SHEETS
+    // LƯU TRỮ LOCAL & ĐỒNG BỘ GOOGLE SHEETS (BẢNG XẾP HẠNG, KẾT BẠN, NHẮN TIN)
     // =========================================================================
     function readLocalDB() {
       try {
@@ -546,10 +569,11 @@
         profile: {
           birthYear: (userObj && userObj.birthYear) || '',
           recoveryCode: (userObj && userObj.recoveryCode) || '',
-          bio: 'Xin chào! Đây là trang cá nhân của mình trên Mèo Lười v3.2.',
+          bio: 'Xin chào! Đây là trang cá nhân của mình trên Mèo Lười v3.3.',
           interests: 'Học tập, Cornell Note, Vision Board',
           statusText: 'Sẵn sàng cho mục tiêu mới',
           accountVisibility: 'public',
+          publicFields: { ...DEFAULT_PUBLIC_FIELDS },
           allowStrangerMessages: true,
         },
         nicknames: {},
@@ -561,7 +585,7 @@
             id: 'sys_update_' + APP_VERSION_LABEL,
             type: 'update',
             title: `🎉 Mèo Lười ${APP_VERSION_LABEL} vừa được cập nhật!`,
-            message: `Phiên bản ${APP_VERSION_LABEL} bổ sung: In phiếu học phí riêng từng lớp, Ghi chú phương pháp Cornell Note, Vision Board, nhiệm vụ mở khóa EXP tự động (trần 80 EXP/ngày) và quản lý tạo/xóa tài khoản.`,
+            message: `Phiên bản ${APP_VERSION_LABEL} đã sửa lỗi nhắn tin hai chiều qua Google Sheets, thêm nút Chấp nhận/Xóa lời mời kết bạn, tùy chọn chế độ Riêng tư/Công khai chi tiết và tự động cập nhật Bảng xếp hạng EXP!`,
             createdAt: fmtVN(todayStr()),
             read: false,
           },
@@ -622,8 +646,104 @@
       }
     }
 
+    async function syncMyLeaderboardScore() {
+      if (!state.user || !state.user.username) return;
+      const stats = computeExpStats();
+      const uname = String(state.user.username).trim().toLowerCase();
+      const existing = (state.remoteLeaderboard || []).filter((x) => String(x.username || '').toLowerCase() !== uname);
+      if (!isSoleAdminUser(state.user)) {
+        existing.push({
+          username: uname,
+          name: state.user.name || uname,
+          role: state.user.role || 'user',
+          avatarEmoji: state.user.avatarEmoji || '🐱',
+          avatarUrl: state.user.avatarUrl || '',
+          totalExp: stats.totalExp,
+          level: stats.level,
+        });
+      }
+      state.remoteLeaderboard = existing;
+
+      if (hasValidGasUrl() && state.user.uid) {
+        callAPI({
+          action: 'syncLeaderboard',
+          uid: state.user.uid,
+          username: uname,
+          name: state.user.name || uname,
+          role: state.user.role || 'user',
+          avatarEmoji: state.user.avatarEmoji || '🐱',
+          avatarUrl: state.user.avatarUrl || '',
+          totalExp: stats.totalExp,
+          level: stats.level,
+        }).catch(() => {});
+      }
+    }
+
+    async function syncSocialAndLeaderboardFromCloud(silent = true) {
+      if (!state.user || !state.user.username) return;
+      if (!hasValidGasUrl()) return;
+      if (state.isSyncingSocial) return;
+      state.isSyncingSocial = true;
+      try {
+        const res = await callAPI({
+          action: 'syncSocial',
+          uid: state.user.uid,
+          username: state.user.username,
+        });
+        if (!res || !res.ok) return;
+
+        if (Array.isArray(res.leaderboard)) {
+          state.remoteLeaderboard = res.leaderboard;
+        }
+        if (res.usersMap && typeof res.usersMap === 'object') {
+          state.remoteSocialUsers = res.usersMap;
+        }
+        if (Array.isArray(res.friends)) {
+          state.data.friends = Array.from(new Set([...(state.data.friends || []), ...res.friends]));
+        }
+        if (Array.isArray(res.friendRequestsIn)) {
+          state.data.friendRequestsIn = res.friendRequestsIn;
+        }
+        if (Array.isArray(res.friendRequestsOut)) {
+          state.data.friendRequestsOut = res.friendRequestsOut;
+        }
+        if (Array.isArray(res.messages) && res.messages.length > 0) {
+          const threads = { ...(state.data.messagesByThread || {}) };
+          const me = String(state.user.username).trim().toLowerCase();
+          res.messages.forEach((m) => {
+            if (!m || !m.text) return;
+            const s = String(m.sender || '').trim().toLowerCase();
+            const r = String(m.receiver || '').trim().toLowerCase();
+            if (s !== me && r !== me) return;
+            const key = [s, r].sort().join('__');
+            const list = Array.isArray(threads[key]) ? [...threads[key]] : [];
+            const msgId = m.id || `${s}_${r}_${m.ts || m.time}_${m.text}`;
+            if (!list.some((x) => (x.id && x.id === msgId) || (x.sender === s && x.text === m.text && x.time === m.time))) {
+              list.push({
+                id: msgId,
+                ts: Number(m.ts) || Date.now(),
+                sender: s,
+                receiver: r,
+                text: m.text,
+                time: m.time || '',
+              });
+            }
+            list.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
+            threads[key] = list;
+          });
+          state.data.messagesByThread = threads;
+        }
+        saveCurrentSessionToLocalDB();
+        if (!silent) showToast('✓ Đã đồng bộ tin nhắn, lời mời kết bạn & Bảng xếp hạng!');
+        render();
+      } finally {
+        state.isSyncingSocial = false;
+      }
+    }
+
     async function syncProfileToCloud() {
       saveCurrentSessionToLocalDB();
+      syncMyLeaderboardScore();
       if (hasValidGasUrl() && state.user && state.user.uid) {
         try {
           await callAPI({
@@ -662,7 +782,7 @@
           id: markerId,
           type: 'update',
           title: `🎉 Mèo Lười ${APP_VERSION_LABEL} vừa được cập nhật!`,
-          message: `Phiên bản ${APP_VERSION_LABEL} đã sẵn sàng với: In phiếu học phí riêng từng lớp, Ghi chú phương pháp Cornell Note, Vision Board, nhiệm vụ EXP mở khóa tự động (tối đa 80 EXP/ngày) và tự tạo/xóa tài khoản.`,
+          message: `Bản cập nhật ${APP_VERSION_LABEL}: sửa lỗi nhắn tin hai chiều giữa các tài khoản, thêm nút Chấp nhận / Xóa lời mời kết bạn, tùy chọn Riêng tư / Công khai chi tiết và tự động cập nhật Bảng xếp hạng EXP!`,
           createdAt: fmtVN(todayStr()),
           read: false,
         });
@@ -681,7 +801,7 @@
             <div class="text-center space-y-1">
               <div class="text-4xl">🐱</div>
               <h1 class="text-xl font-extrabold">Mèo Lười <span class="accent-text">${esc(APP_VERSION_LABEL)}</span></h1>
-              <p class="muted">Không gian cá nhân, Cornell Note, Vision Board &amp; Lớp học</p>
+              <p class="muted">Không gian cá nhân, Cornell Note, Vision Board &amp; Cộng đồng</p>
             </div>
 
             <div class="grid grid-cols-2 gap-1.5 p-1 alt border b-theme">
@@ -764,7 +884,16 @@
           ...localData,
           ...mods,
           theme: { ...blank.theme, ...(localData.theme || {}), ...(mods.theme || {}) },
-          profile: { ...blank.profile, ...(localData.profile || {}), ...(mods.profile || {}) },
+          profile: {
+            ...blank.profile,
+            ...(localData.profile || {}),
+            ...(mods.profile || {}),
+            publicFields: {
+              ...DEFAULT_PUBLIC_FIELDS,
+              ...((localData.profile && localData.profile.publicFields) || {}),
+              ...((mods.profile && mods.profile.publicFields) || {}),
+            },
+          },
           expQuests: Array.isArray(mods.expQuests) && mods.expQuests.length ? mods.expQuests : (Array.isArray(localData.expQuests) && localData.expQuests.length ? localData.expQuests : blank.expQuests),
           visionBoard: Array.isArray(mods.visionBoard) ? mods.visionBoard : (Array.isArray(localData.visionBoard) ? localData.visionBoard : []),
           tuitionPaidMap: { ...(blank.tuitionPaidMap || {}), ...(localData.tuitionPaidMap || {}), ...(mods.tuitionPaidMap || {}) },
@@ -774,6 +903,8 @@
         state.classes = (clsRes && clsRes.ok && Array.isArray(clsRes.classes)) ? clsRes.classes : ((rec && rec.classes) || []);
         ensureSystemUpdateNotification();
         saveCurrentSessionToLocalDB();
+        await syncMyLeaderboardScore();
+        await syncSocialAndLeaderboardFromCloud(true);
         applyTheme();
         render();
         return showToast(`🎉 Chào mừng ${state.user.name} quay lại Mèo Lười ${APP_VERSION_LABEL}!`);
@@ -855,6 +986,8 @@
         await persistModule('profile');
         await persistModule('expQuests');
         await persistModule('notifications');
+        await syncMyLeaderboardScore();
+        await syncSocialAndLeaderboardFromCloud(true);
       }
       applyTheme();
       render();
@@ -901,16 +1034,16 @@
 
             <div class="space-y-2.5">
               <div class="p-3.5 alt border b-theme space-y-1">
-                <div class="font-extrabold text-sm">1. Nhiệm vụ EXP mở khóa tự động &amp; Giới hạn 80 EXP/ngày</div>
-                <p class="leading-relaxed muted">Hệ thống tự động kiểm tra điều kiện thực tế của bạn và mở khóa nút nhận thưởng (tối đa <strong>80 EXP/ngày</strong>).</p>
+                <div class="font-extrabold text-sm">1. Kết bạn &amp; Nhắn tin đồng bộ hai chiều</div>
+                <p class="leading-relaxed muted">Gửi lời mời kết bạn để người nhận bấm <strong>Chấp nhận</strong> hoặc <strong>Xóa</strong>, và nhắn tin trực tiếp đồng bộ qua Google Sheets.</p>
               </div>
               <div class="p-3.5 alt border b-theme space-y-1">
-                <div class="font-extrabold text-sm">2. Cornell Note &amp; Vision Board</div>
-                <p class="leading-relaxed muted">Ghi chép bài giảng khoa học 3 vùng chuẩn Cornell và xây dựng Vision Board theo dõi mục tiêu dài hạn.</p>
+                <div class="font-extrabold text-sm">2. Quyền riêng tư &amp; Công khai tùy chọn</div>
+                <p class="leading-relaxed muted">Khi bật <strong>Riêng tư</strong>, người khác chỉ thấy Tên và @ID của bạn. Khi bật <strong>Công khai</strong>, bạn có thể tick chọn từng thông tin cho phép mọi người xem.</p>
               </div>
               <div class="p-3.5 alt border b-theme space-y-1">
-                <div class="font-extrabold text-sm">3. In phiếu học phí riêng từng lớp &amp; Tự quản lý tài khoản</div>
-                <p class="leading-relaxed muted">In phiếu thu riêng cho từng lớp học và dễ dàng tạo tài khoản mới hoặc xóa tài khoản khi không sử dụng trong Cài đặt.</p>
+                <div class="font-extrabold text-sm">3. Bảng xếp hạng EXP tự động cập nhật</div>
+                <p class="leading-relaxed muted">Điểm EXP và cấp độ của bạn sẽ tự động đồng bộ lên Bảng xếp hạng cộng đồng mỗi khi bạn hoàn thành nhiệm vụ.</p>
               </div>
             </div>
 
@@ -944,6 +1077,17 @@
       return Number((state.data && state.data.approvedClassQuota) || 0) > 0;
     }
 
+    function switchMainTab(tabId) {
+      state.tab = tabId;
+      if (tabId === 'profile' && state.viewedProfileUsername === state.user.username) {
+        state.viewedProfileUsername = null;
+      }
+      if (['leaderboard', 'friends', 'messages'].includes(tabId)) {
+        syncSocialAndLeaderboardFromCloud(true);
+      }
+      render();
+    }
+
     function render() {
       applyTheme();
       const appEl = document.getElementById('app');
@@ -962,12 +1106,13 @@
     function renderMainLayout() {
       const showTuition = isAdultTutorOrTeacher(state.user);
       const unreadNotifs = (state.data.notifications || []).filter((n) => !n.read).length;
+      const pendingInCount = (state.data.friendRequestsIn || []).length;
       const navItems = [
         { id: 'dashboard', icon: '🏠', label: 'Tổng quan & EXP' },
         { id: 'leaderboard', icon: '🏆', label: 'Bảng xếp hạng' },
         { id: 'notifications', icon: '🔔', label: unreadNotifs > 0 ? `Thông báo (${unreadNotifs})` : 'Thông báo' },
         { id: 'profile', icon: '🪪', label: 'Trang cá nhân' },
-        { id: 'friends', icon: '👥', label: 'Bạn bè' },
+        { id: 'friends', icon: '👥', label: pendingInCount > 0 ? `Bạn bè (${pendingInCount})` : 'Bạn bè' },
         { id: 'messages', icon: '💬', label: 'Nhắn tin' },
         { id: 'habits', icon: '✅', label: 'Thói quen & Học tập' },
         { id: 'mood', icon: '🌈', label: 'Theo dõi cảm xúc' },
@@ -997,7 +1142,7 @@
               </div>
               <nav class="space-y-1">
                 ${navItems.map((it) => `
-                  <button onclick="state.tab='${it.id}'; render()" class="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-left transition ${state.tab === it.id ? 'btn-accent' : 'hover:bg-black/5'}">
+                  <button onclick="switchMainTab('${it.id}')" class="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-left transition ${state.tab === it.id ? 'btn-accent' : 'hover:bg-black/5'}">
                     <span>${it.icon}</span>
                     <span>${it.label}</span>
                   </button>
@@ -1031,7 +1176,7 @@
             ${state.mobileDrawerOpen ? `
               <div class="no-print md:hidden card mx-4 mt-3 p-3 space-y-1">
                 ${navItems.map((it) => `
-                  <button onclick="state.tab='${it.id}'; state.mobileDrawerOpen=false; render()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left ${state.tab === it.id ? 'btn-accent' : ''}">
+                  <button onclick="state.mobileDrawerOpen=false; switchMainTab('${it.id}')" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left ${state.tab === it.id ? 'btn-accent' : ''}">
                     <span>${it.icon}</span><span>${it.label}</span>
                   </button>
                 `).join('')}
@@ -1047,12 +1192,12 @@
           <nav class="no-print md:hidden fixed bottom-0 inset-x-0 z-30 card rounded-none border-x-0 border-b-0 px-2 py-1.5 safe-bottom grid grid-cols-5 gap-1">
             ${[
               { id: 'dashboard', icon: '🏠', label: 'Tổng quan' },
-              { id: 'notes', icon: '📓', label: 'Cornell' },
-              { id: 'classes', icon: '🎓', label: 'Lớp học' },
-              { id: 'analytics', icon: '📊', label: showTuition ? 'Học phí' : 'Theo dõi' },
+              { id: 'friends', icon: '👥', label: pendingInCount > 0 ? `Bạn (${pendingInCount})` : 'Bạn bè' },
+              { id: 'messages', icon: '💬', label: 'Nhắn tin' },
+              { id: 'leaderboard', icon: '🏆', label: 'Xếp hạng' },
               { id: 'settings', icon: '⚙️', label: 'Cài đặt' },
             ].map((b) => `
-              <button onclick="state.tab='${b.id}'; render()" class="flex flex-col items-center py-1 rounded-xl text-[11px] font-bold ${state.tab === b.id ? 'accent-text' : 'muted'}">
+              <button onclick="switchMainTab('${b.id}')" class="flex flex-col items-center py-1 rounded-xl text-[11px] font-bold ${state.tab === b.id ? 'accent-text' : 'muted'}">
                 <span class="text-base leading-none mb-0.5">${b.icon}</span>
                 <span>${b.label}</span>
               </button>
@@ -1093,17 +1238,19 @@
       const visionCount = (state.data.visionBoard || []).length;
       const leaderboard = getExpLeaderboard();
       const myRankEntry = leaderboard.find((x) => x.isMe);
+      const pendingInCount = (state.data.friendRequestsIn || []).length;
 
       return `
         <div class="space-y-4">
           <div class="card p-4 border-l-4 border-l-indigo-500 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div class="space-y-0.5">
               <div class="font-extrabold text-sm accent-text">🎉 Cập nhật mới Mèo Lười ${esc(APP_VERSION_LABEL)}!</div>
-              <div class="muted">Đã thêm <strong>In phiếu học phí riêng từng lớp</strong>, <strong>Cornell Note</strong>, <strong>Vision Board</strong>, nhiệm vụ EXP mở khóa tự động (tối đa 80 EXP/ngày) &amp; tự tạo/xóa tài khoản.</div>
+              <div class="muted">Đã sửa lỗi nhắn tin không nhận được giữa 2 tài khoản, thêm nút <strong>Chấp nhận / Xóa</strong> lời mời kết bạn, chế độ <strong>Riêng tư / Công khai</strong> tùy chọn thông tin xem và tự động cập nhật <strong>Bảng xếp hạng EXP</strong>.</div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button type="button" onclick="state.tab='notes'; state.notesSubTab='cornell'; render()" class="px-3 py-1.5 btn-accent font-bold">📓 Mở Cornell Note</button>
-              <button type="button" onclick="state.tab='notes'; state.notesSubTab='vision'; render()" class="px-3 py-1.5 alt border b-theme font-bold">🎯 Vision Board</button>
+              <button type="button" onclick="switchMainTab('friends')" class="px-3 py-1.5 btn-accent font-bold">👥 Bạn bè ${pendingInCount > 0 ? `(${pendingInCount} lời mời)` : ''}</button>
+              <button type="button" onclick="switchMainTab('messages')" class="px-3 py-1.5 alt border b-theme font-bold">💬 Nhắn tin</button>
+              <button type="button" onclick="switchMainTab('leaderboard')" class="px-3 py-1.5 alt border b-theme font-bold">🏆 Bảng xếp hạng</button>
             </div>
           </div>
 
@@ -1174,7 +1321,7 @@
 
       const usedToday = getTodayEarnedExp();
       if (usedToday >= DAILY_EXP_CAP) {
-        return showToast(`⚠️ Bạn đã đạt giới hạn tối đa ${DAILY_EXP_CAP} EXP trong ngày hôm nay. Hãy quay lại vào ngày mai!`);
+        return showToast(`⚠️ Bạn đã đạt giới hạn tối đa ${DAILY_EXP_CAP} EXP trong ngày hôm nay.`);
       }
 
       const rawGain = clampQuestExp(target.exp);
@@ -1197,16 +1344,14 @@
         const seed = (state.user && (state.user.uid || state.user.username)) || 'user';
         state.data.expQuests = generatePersonalRandomQuests(seed, 'lvup_' + newLv, newLv);
         persistModule('expQuests');
+        syncMyLeaderboardScore();
         render();
         return showToast(`🎉 Chúc mừng bạn đã lên Cấp ${newLv}! (+${actualGain} EXP)`);
       }
 
+      syncMyLeaderboardScore();
       render();
-      if (actualGain < rawGain) {
-        showToast(`🎁 Đã nhận +${actualGain} EXP (chạm trần ${DAILY_EXP_CAP} EXP/ngày)!`);
-      } else {
-        showToast(`🎁 Đã mở khóa & nhận +${actualGain} EXP (${getTodayEarnedExp()}/${DAILY_EXP_CAP} EXP hôm nay)!`);
-      }
+      showToast(`🎁 Đã mở khóa & nhận +${actualGain} EXP (${getTodayEarnedExp()}/${DAILY_EXP_CAP} EXP hôm nay)!`);
     }
 
     function resetExpQuests() {
@@ -1221,12 +1366,13 @@
       }
       state.data.expQuests = generatePersonalRandomQuests(seed, Date.now().toString(36), curLv);
       persistModule('expQuests');
+      syncMyLeaderboardScore();
       render();
       showToast(`Đã đổi bộ nhiệm vụ mới cho Level ${curLv}!`);
     }
 
     // =========================================================================
-    // TAB 2: BẢNG XẾP HẠNG & THÔNG BÁO
+    // TAB 2: BẢNG XẾP HẠNG (TỰ ĐỘNG CẬP NHẬT TỪ GOOGLE SHEETS) & THÔNG BÁO
     // =========================================================================
     function renderLeaderboardTab() {
       const board = getExpLeaderboard();
@@ -1236,30 +1382,47 @@
           <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base font-extrabold">🏆 Bảng xếp hạng EXP cộng đồng</h2>
-              <p class="muted">Tài khoản có tổng EXP cao nhất đứng hạng #1.</p>
+              <p class="muted">Tự động cập nhật từ Google Sheets. Bấm vào thành viên bất kỳ để xem trang cá nhân (theo chế độ Riêng tư / Công khai của họ).</p>
             </div>
-            ${myEntry ? `<div class="px-4 py-2.5 alt border b-theme font-extrabold accent-text">Hạng #${myEntry.rank} · Cấp ${myEntry.level} (${myEntry.totalExp} EXP)</div>` : ''}
+            <div class="flex flex-wrap items-center gap-2">
+              ${myEntry ? `<div class="px-3.5 py-2 alt border b-theme font-extrabold accent-text">Hạng #${myEntry.rank} · Cấp ${myEntry.level} (${myEntry.totalExp} EXP)</div>` : ''}
+              <button type="button" onclick="refreshLeaderboardNow()" class="btn-accent px-3.5 py-2 font-extrabold">↻ Cập nhật BXH</button>
+            </div>
           </div>
+
           <div class="card p-5 space-y-2.5">
             ${board.length === 0 ? `<div class="p-6 alt border b-theme text-center muted">Chưa có dữ liệu xếp hạng.</div>` : board.map((item) => {
               const medal = item.rank === 1 ? '🥇' : item.rank === 2 ? '🥈' : item.rank === 3 ? '🥉' : `#${item.rank}`;
+              const avatarHtml = item.avatarUrl
+                ? `<img src="${esc(item.avatarUrl)}" alt="Avatar" class="w-9 h-9 rounded-full object-cover border b-theme" />`
+                : `<div class="w-9 h-9 rounded-full alt border b-theme flex items-center justify-center text-lg">${esc(item.avatarEmoji || '🐱')}</div>`;
               return `
-                <div class="p-3.5 alt border b-theme flex items-center justify-between gap-3 ${item.isMe ? 'ring-2 ring-indigo-500' : ''}">
+                <div class="p-3.5 alt border b-theme flex flex-wrap items-center justify-between gap-3 ${item.isMe ? 'ring-2 ring-indigo-500' : ''}">
                   <div class="flex items-center gap-3 min-w-0">
                     <div class="w-8 text-center font-extrabold text-sm">${medal}</div>
-                    <div class="w-9 h-9 rounded-full alt border b-theme flex items-center justify-center text-lg">${esc(item.avatarEmoji || '🐱')}</div>
+                    ${avatarHtml}
                     <div class="min-w-0">
                       <div class="font-extrabold truncate">${esc(item.name)} ${item.isMe ? '<span class="ml-1 px-2 py-0.5 rounded-full btn-accent text-[10px]">Bạn</span>' : ''}</div>
                       <div class="text-[11px] muted">@${esc(item.username)} · Cấp ${item.level}</div>
                     </div>
                   </div>
-                  <div class="font-extrabold text-sm accent-text">${item.totalExp} EXP</div>
+                  <div class="flex items-center gap-2.5">
+                    <div class="font-extrabold text-sm accent-text">${item.totalExp} EXP</div>
+                    ${!item.isMe ? `
+                      <button type="button" onclick="openUserProfile('${esc(item.username)}')" class="px-3 py-1.5 alt border b-theme font-bold hover:border-indigo-500">🪪 Xem trang</button>
+                    ` : ''}
+                  </div>
                 </div>
               `;
             }).join('')}
           </div>
         </div>
       `;
+    }
+
+    async function refreshLeaderboardNow() {
+      await syncMyLeaderboardScore();
+      await syncSocialAndLeaderboardFromCloud(false);
     }
 
     function renderNotificationsTab() {
@@ -1269,7 +1432,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="font-extrabold text-sm">🔔 Thông báo của bạn</h3>
-              <p class="muted">Cập nhật phiên bản ${esc(APP_VERSION_LABEL)}, lớp học và tương tác.</p>
+              <p class="muted">Cập nhật phiên bản ${esc(APP_VERSION_LABEL)}, kết bạn, tin nhắn và lớp học.</p>
             </div>
             <button type="button" onclick="state.data.notifications=(state.data.notifications||[]).map(n=>({...n,read:true})); persistModule('notifications'); render()" class="px-3.5 py-2 alt border b-theme font-bold">✓ Đánh dấu đã đọc</button>
           </div>
@@ -1289,12 +1452,163 @@
     }
 
     // =========================================================================
-    // TAB 3: TRANG CÁ NHÂN, BẠN BÈ & NHẮN TIN
+    // TAB 3: TRANG CÁ NHÂN (CHẾ ĐỘ RIÊNG TƯ / CÔNG KHAI + TÙY CHỌN MỤC HIỂN THỊ)
     // =========================================================================
+    function getPublicUserRecord(username) {
+      const clean = String(username || '').trim().toLowerCase();
+      const db = readLocalDB();
+      const localRec = db.users[clean];
+      const remoteRec = (state.remoteSocialUsers && state.remoteSocialUsers[clean]) || null;
+      const lbRec = (state.remoteLeaderboard || []).find((x) => String(x.username || '').toLowerCase() === clean);
+
+      if (!localRec && !remoteRec && !lbRec) return null;
+
+      const u = {
+        username: clean,
+        name: (remoteRec && remoteRec.name) || (localRec && localRec.user && localRec.user.name) || (lbRec && lbRec.name) || clean,
+        avatarEmoji: (remoteRec && remoteRec.avatarEmoji) || (localRec && localRec.user && localRec.user.avatarEmoji) || (lbRec && lbRec.avatarEmoji) || '🐱',
+        avatarUrl: (remoteRec && remoteRec.avatarUrl) || (localRec && localRec.user && localRec.user.avatarUrl) || (lbRec && lbRec.avatarUrl) || '',
+        birthYear: (remoteRec && remoteRec.birthYear) || (localRec && localRec.user && localRec.user.birthYear) || '',
+        role: (remoteRec && remoteRec.role) || (localRec && localRec.user && localRec.user.role) || 'user',
+      };
+
+      const rawProf = (remoteRec && remoteRec.profile) || (localRec && localRec.data && localRec.data.profile) || {};
+      const prof = {
+        birthYear: rawProf.birthYear || u.birthYear || '',
+        bio: rawProf.bio || '',
+        interests: rawProf.interests || '',
+        statusText: rawProf.statusText || '',
+        accountVisibility: rawProf.accountVisibility === 'private' ? 'private' : 'public',
+        publicFields: {
+          ...DEFAULT_PUBLIC_FIELDS,
+          ...(rawProf.publicFields || {}),
+        },
+      };
+
+      const localStats = localRec && localRec.data ? computeExpStatsForData(localRec.data) : { level: 1, totalExp: 0 };
+      const level = Math.max(Number((remoteRec && remoteRec.level) || 1), Number((lbRec && lbRec.level) || 1), localStats.level);
+      const totalExp = Math.max(Number((remoteRec && remoteRec.totalExp) || 0), Number((lbRec && lbRec.totalExp) || 0), localStats.totalExp);
+
+      return { user: u, profile: prof, level, totalExp };
+    }
+
+    function openUserProfile(username) {
+      const clean = String(username || '').trim().toLowerCase().replace(/^@+/, '');
+      if (!clean) return;
+      if (clean === String(state.user.username || '').toLowerCase()) {
+        state.viewedProfileUsername = null;
+      } else {
+        state.viewedProfileUsername = clean;
+      }
+      state.tab = 'profile';
+      syncSocialAndLeaderboardFromCloud(true);
+      render();
+    }
+
     function renderProfileTab() {
+      const targetUsername = state.viewedProfileUsername;
+      if (targetUsername && targetUsername !== state.user.username) {
+        const target = getPublicUserRecord(targetUsername);
+        if (!target) {
+          return `
+            <div class="card p-6 space-y-3 text-xs max-w-xl mx-auto">
+              <div class="font-extrabold text-sm">Không tìm thấy thông tin tài khoản @${esc(targetUsername)}</div>
+              <button type="button" onclick="state.viewedProfileUsername=null; render()" class="btn-accent px-4 py-2 font-bold">← Về trang cá nhân của tôi</button>
+            </div>
+          `;
+        }
+
+        const isPrivate = target.profile.accountVisibility === 'private' || isSoleAdminUser(target.user);
+        const pf = target.profile.publicFields || DEFAULT_PUBLIC_FIELDS;
+        const isFriend = (state.data.friends || []).includes(targetUsername);
+        const isOutPending = (state.data.friendRequestsOut || []).includes(targetUsername);
+        const isInPending = (state.data.friendRequestsIn || []).some((r) => (typeof r === 'string' ? r : r.username) === targetUsername);
+
+        const avatarHtml = target.user.avatarUrl
+          ? `<img src="${esc(target.user.avatarUrl)}" alt="Avatar" class="w-16 h-16 rounded-2xl object-cover border b-theme" />`
+          : `<div class="w-16 h-16 rounded-2xl alt border b-theme flex items-center justify-center text-3xl">${esc(target.user.avatarEmoji || '🐱')}</div>`;
+
+        return `
+          <div class="card p-5 space-y-4 text-xs max-w-2xl mx-auto">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b b-theme pb-3">
+              <button type="button" onclick="state.viewedProfileUsername=null; render()" class="px-3 py-1.5 alt border b-theme font-bold">← Về trang cá nhân của tôi</button>
+              <span class="px-3 py-1 rounded-full alt border b-theme font-extrabold">
+                ${isPrivate ? '🔒 Tài khoản Riêng tư' : '🌐 Tài khoản Công khai'}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-3.5">
+              ${avatarHtml}
+              <div>
+                <h2 class="text-lg font-extrabold">${esc(target.user.name)}</h2>
+                <div class="font-bold muted">@${esc(target.user.username)}</div>
+              </div>
+            </div>
+
+            ${isPrivate ? `
+              <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1">
+                <div class="font-extrabold text-amber-700 dark:text-amber-300">🔒 Chủ tài khoản đang bật chế độ Riêng tư</div>
+                <p class="muted">Khi ở chế độ Riêng tư, bạn chỉ có thể xem <strong>Tên hiển thị</strong> và <strong>@ID</strong> của người dùng này.</p>
+              </div>
+            ` : `
+              <div class="space-y-2.5">
+                ${pf.showLevelExp ? `
+                  <div class="p-3 alt border b-theme font-bold flex justify-between">
+                    <span>Cấp độ &amp; EXP:</span>
+                    <span class="accent-text font-extrabold">Cấp ${target.level} · ${target.totalExp} EXP</span>
+                  </div>
+                ` : ''}
+                ${pf.showBirthYear ? `
+                  <div class="p-3 alt border b-theme font-bold flex justify-between">
+                    <span>Năm sinh:</span>
+                    <span>${esc(target.profile.birthYear || 'Chưa cập nhật')}</span>
+                  </div>
+                ` : ''}
+                ${pf.showStatus ? `
+                  <div class="p-3 alt border b-theme">
+                    <div class="text-[11px] muted mb-0.5">Trạng thái hiện tại</div>
+                    <div class="font-bold accent-text">${esc(target.profile.statusText || 'Chưa cập nhật')}</div>
+                  </div>
+                ` : ''}
+                ${pf.showInterests ? `
+                  <div class="p-3 alt border b-theme">
+                    <span class="font-bold">Sở thích:</span> ${esc(target.profile.interests || 'Chưa cập nhật')}
+                  </div>
+                ` : ''}
+                ${pf.showBio ? `
+                  <div class="p-3 alt border b-theme">
+                    <div class="text-[11px] muted mb-0.5">Giới thiệu bản thân</div>
+                    <p class="leading-relaxed">${esc(target.profile.bio || 'Chưa có lời giới thiệu.')}</p>
+                  </div>
+                ` : ''}
+                ${!pf.showLevelExp && !pf.showBirthYear && !pf.showStatus && !pf.showInterests && !pf.showBio ? `
+                  <div class="p-3 alt border b-theme muted">Người dùng này đã ẩn tất cả các mục chi tiết trên trang công khai.</div>
+                ` : ''}
+              </div>
+            `}
+
+            <div class="flex flex-wrap gap-2 pt-2 border-t b-theme">
+              <button type="button" onclick="state.activeChatUsername='${esc(targetUsername)}'; switchMainTab('messages')" class="btn-accent px-4 py-2 font-extrabold">💬 Nhắn tin</button>
+              ${isFriend ? `
+                <span class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">✓ Bạn bè</span>
+              ` : isInPending ? `
+                <button type="button" onclick="acceptFriendRequest('${esc(targetUsername)}')" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">✓ Chấp nhận kết bạn</button>
+                <button type="button" onclick="declineFriendRequest('${esc(targetUsername)}')" class="px-4 py-2 rounded-xl bg-red-600/15 text-red-600 font-extrabold">✕ Xóa lời mời</button>
+              ` : isOutPending ? `
+                <button type="button" onclick="cancelOutgoingFriendRequest('${esc(targetUsername)}')" class="px-4 py-2 rounded-xl alt border b-theme font-bold">⏳ Đã gửi lời mời (Hủy)</button>
+              ` : `
+                <button type="button" onclick="sendFriendRequest('${esc(targetUsername)}')" class="px-4 py-2 rounded-xl alt border b-theme font-extrabold">+ Gửi lời mời kết bạn</button>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
       const prof = state.data.profile || {};
       const exp = computeExpStats();
       const myBirthYear = getBirthYear(state.user);
+      const visMode = prof.accountVisibility === 'private' ? 'private' : 'public';
+      const pf = { ...DEFAULT_PUBLIC_FIELDS, ...(prof.publicFields || {}) };
       const myAvatarHtml = state.user.avatarUrl
         ? `<img src="${esc(state.user.avatarUrl)}" alt="Avatar" class="w-14 h-14 rounded-2xl object-cover border b-theme" />`
         : `<div class="w-14 h-14 rounded-2xl alt border b-theme flex items-center justify-center text-3xl">${esc(state.user.avatarEmoji || '🐱')}</div>`;
@@ -1314,15 +1628,63 @@
                 <button type="button" onclick="state.user.avatarUrl=''; state.user.avatarEmoji='${em}'; syncProfileToCloud(); render()" class="w-8 h-8 rounded-xl border b-theme flex items-center justify-center text-base ${state.user.avatarEmoji === em ? 'btn-accent' : 'alt'}">${em}</button>
               `).join('')}
             </div>
+            <div class="p-3 alt border b-theme flex items-center justify-between font-bold">
+              <span>Chế độ hiển thị hiện tại:</span>
+              <span class="accent-text">${visMode === 'private' ? '🔒 Riêng tư (Chỉ Tên & @ID)' : '🌐 Công khai (Theo mục đã chọn)'}</span>
+            </div>
             <div class="p-3 alt border b-theme font-bold">Năm sinh: <span>${esc(myBirthYear || 'Chưa cập nhật')}</span></div>
             <div class="p-3 alt border b-theme font-bold accent-text">${esc(prof.statusText || '')}</div>
             <p class="leading-relaxed">${esc(prof.bio || '')}</p>
             <div class="p-3 alt border b-theme"><span class="font-bold">Sở thích:</span> ${esc(prof.interests || '')}</div>
           </div>
 
-          <div class="lg:col-span-7 card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">🪪 Chỉnh sửa Trang cá nhân</h3>
+          <div class="lg:col-span-7 card p-5 space-y-4">
+            <h3 class="font-extrabold text-sm">🪪 Chỉnh sửa Trang cá nhân &amp; Quyền riêng tư</h3>
             <form onsubmit="saveCustomProfileSubmit(event)" class="space-y-3">
+              <div class="p-3.5 alt border b-theme space-y-2.5">
+                <div class="font-extrabold">🔐 Chế độ hiển thị trang cá nhân</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label class="p-3 card border b-theme flex items-start gap-2 cursor-pointer ${visMode === 'public' ? 'ring-2 ring-indigo-500' : ''}">
+                    <input type="radio" name="accVisRadio" value="public" onchange="toggleProfileVisibilityMode('public')" ${visMode === 'public' ? 'checked' : ''} class="mt-0.5" />
+                    <div>
+                      <div class="font-extrabold">🌐 Công khai</div>
+                      <div class="text-[11px] muted">Cho phép mọi người xem những thông tin bạn tick chọn bên dưới.</div>
+                    </div>
+                  </label>
+                  <label class="p-3 card border b-theme flex items-start gap-2 cursor-pointer ${visMode === 'private' ? 'ring-2 ring-amber-500' : ''}">
+                    <input type="radio" name="accVisRadio" value="private" onchange="toggleProfileVisibilityMode('private')" ${visMode === 'private' ? 'checked' : ''} class="mt-0.5" />
+                    <div>
+                      <div class="font-extrabold">🔒 Riêng tư</div>
+                      <div class="text-[11px] muted">Người khác chỉ thấy <strong>Tên hiển thị</strong> và <strong>@ID</strong> của bạn.</div>
+                    </div>
+                  </label>
+                </div>
+
+                ${visMode === 'public' ? `
+                  <div class="pt-2 border-t b-theme space-y-1.5">
+                    <div class="font-bold accent-text">✓ Chọn các thông tin cho phép người khác xem khi Công khai:</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      ${[
+                        { key: 'showLevelExp', label: 'Cấp độ & Tổng điểm EXP' },
+                        { key: 'showBirthYear', label: 'Năm sinh' },
+                        { key: 'showStatus', label: 'Dòng trạng thái hiện tại' },
+                        { key: 'showInterests', label: 'Sở thích cá nhân' },
+                        { key: 'showBio', label: 'Lời giới thiệu bản thân' },
+                      ].map((opt) => `
+                        <label class="p-2 card border b-theme flex items-center gap-2 cursor-pointer font-semibold">
+                          <input type="checkbox" id="pf_${opt.key}" ${pf[opt.key] ? 'checked' : ''} />
+                          <span>${opt.label}</span>
+                        </label>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : `
+                  <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 font-bold">
+                    🔒 Đang ở chế độ Riêng tư: Mọi thông tin chi tiết (Cấp độ, EXP, Năm sinh, Trạng thái, Sở thích, Giới thiệu) đều được ẩn hoàn toàn với người khác.
+                  </div>
+                `}
+              </div>
+
               <div>
                 <label class="block font-bold mb-1">Dòng trạng thái hiện tại</label>
                 <input id="profStatus" value="${esc(prof.statusText || '')}" class="w-full px-3 py-2 alt border b-theme outline-none font-semibold" />
@@ -1335,17 +1697,38 @@
                 <label class="block font-bold mb-1">Giới thiệu bản thân</label>
                 <textarea id="profBio" rows="3" class="w-full p-3 alt border b-theme outline-none">${esc(prof.bio || '')}</textarea>
               </div>
-              <button class="btn-accent px-5 py-2.5 font-extrabold">Lưu trang cá nhân</button>
+              <button class="btn-accent px-5 py-2.5 font-extrabold">💾 Lưu trang cá nhân &amp; Quyền riêng tư</button>
             </form>
           </div>
         </div>
       `;
     }
 
-    function saveCustomProfileSubmit(e) {
-      e.preventDefault();
+    function toggleProfileVisibilityMode(mode) {
       state.data.profile = {
         ...(state.data.profile || {}),
+        accountVisibility: mode === 'private' ? 'private' : 'public',
+      };
+      render();
+    }
+
+    function saveCustomProfileSubmit(e) {
+      e.preventDefault();
+      const checkedRadio = document.querySelector('input[name="accVisRadio"]:checked');
+      const accountVisibility = checkedRadio && checkedRadio.value === 'private' ? 'private' : 'public';
+      const oldPf = (state.data.profile && state.data.profile.publicFields) || DEFAULT_PUBLIC_FIELDS;
+      const publicFields = accountVisibility === 'public' ? {
+        showLevelExp: Boolean(document.getElementById('pf_showLevelExp') && document.getElementById('pf_showLevelExp').checked),
+        showBirthYear: Boolean(document.getElementById('pf_showBirthYear') && document.getElementById('pf_showBirthYear').checked),
+        showStatus: Boolean(document.getElementById('pf_showStatus') && document.getElementById('pf_showStatus').checked),
+        showInterests: Boolean(document.getElementById('pf_showInterests') && document.getElementById('pf_showInterests').checked),
+        showBio: Boolean(document.getElementById('pf_showBio') && document.getElementById('pf_showBio').checked),
+      } : oldPf;
+
+      state.data.profile = {
+        ...(state.data.profile || {}),
+        accountVisibility,
+        publicFields,
         statusText: document.getElementById('profStatus').value.trim(),
         interests: document.getElementById('profInterests').value.trim(),
         bio: document.getElementById('profBio').value.trim(),
@@ -1353,74 +1736,291 @@
       persistModule('profile');
       syncProfileToCloud();
       render();
-      showToast('Đã lưu trang cá nhân!');
+      showToast(`Đã lưu trang cá nhân (${accountVisibility === 'private' ? '🔒 Riêng tư' : '🌐 Công khai'})!`);
     }
 
+    // =========================================================================
+    // TAB 4: BẠN BÈ (GỬI LỜI MỜI -> CHẤP NHẬN / XÓA) & NHẮN TIN ĐỒNG BỘ
+    // =========================================================================
     function renderFriendsTab() {
       const friends = state.data.friends || [];
+      const reqIn = state.data.friendRequestsIn || [];
+      const reqOut = state.data.friendRequestsOut || [];
+
       return `
-        <div class="card p-5 space-y-4 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-4 text-xs">
+          <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="font-extrabold text-sm">👥 Danh sách bạn bè (${friends.length}/${MAX_FRIENDS_LIMIT})</h3>
-              <p class="muted">Kết nối bạn bè để học tập và trao đổi cùng nhau.</p>
+              <h3 class="font-extrabold text-sm">👥 Kết nối bạn bè (${friends.length}/${MAX_FRIENDS_LIMIT})</h3>
+              <p class="muted">Nhập @ID của người dùng khác để gửi lời mời kết bạn. Người nhận có thể bấm <strong>Chấp nhận</strong> hoặc <strong>Xóa</strong>.</p>
             </div>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
               <input id="friendAddInput" placeholder="Nhập @ID bạn bè..." class="px-3 py-2 alt border b-theme outline-none font-bold" />
-              <button type="button" onclick="quickAddFriend()" class="btn-accent px-4 py-2 font-extrabold">+ Thêm bạn</button>
+              <button type="button" onclick="sendFriendRequestFromInput()" class="btn-accent px-4 py-2 font-extrabold">+ Gửi lời mời</button>
+              <button type="button" onclick="syncSocialAndLeaderboardFromCloud(false)" class="px-3 py-2 alt border b-theme font-bold">↻ Làm mới</button>
             </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-            ${friends.length === 0 ? `<div class="col-span-full p-6 alt border b-theme text-center muted">Chưa có bạn bè nào. Hãy nhập @ID để kết nối!</div>` : friends.map((uname) => `
-              <div class="p-3.5 alt border b-theme flex items-center justify-between gap-2">
-                <div class="font-extrabold">@${esc(uname)}</div>
-                <button type="button" onclick="state.activeChatUsername='${esc(uname)}'; state.tab='messages'; render()" class="px-3 py-1.5 btn-accent font-bold">💬 Nhắn tin</button>
+
+          ${reqIn.length > 0 ? `
+            <div class="card p-5 space-y-2.5 border-l-4 border-l-emerald-500">
+              <h4 class="font-extrabold text-sm text-emerald-700 dark:text-emerald-300">📩 Lời mời kết bạn gửi đến bạn (${reqIn.length})</h4>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                ${reqIn.map((item) => {
+                  const uname = typeof item === 'string' ? item : item.username;
+                  const info = getPublicUserRecord(uname);
+                  const dispName = (info && info.user.name) || (typeof item === 'object' && item.name) || uname;
+                  return `
+                    <div class="p-3.5 alt border b-theme flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div class="font-extrabold">${esc(dispName)}</div>
+                        <div class="text-[11px] muted">@${esc(uname)}</div>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="openUserProfile('${esc(uname)}')" class="px-2.5 py-1.5 card border b-theme font-bold">Xem</button>
+                        <button type="button" onclick="acceptFriendRequest('${esc(uname)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold">✓ Chấp nhận</button>
+                        <button type="button" onclick="declineFriendRequest('${esc(uname)}')" class="px-3 py-1.5 rounded-xl bg-red-600/15 text-red-600 font-extrabold">✕ Xóa</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
               </div>
-            `).join('')}
+            </div>
+          ` : ''}
+
+          ${reqOut.length > 0 ? `
+            <div class="card p-4 space-y-2">
+              <h4 class="font-extrabold text-sm">⏳ Lời mời kết bạn đã gửi (${reqOut.length})</h4>
+              <div class="flex flex-wrap gap-2">
+                ${reqOut.map((uname) => `
+                  <div class="px-3 py-2 alt border b-theme flex items-center gap-2">
+                    <span class="font-bold">@${esc(uname)}</span>
+                    <button type="button" onclick="cancelOutgoingFriendRequest('${esc(uname)}')" class="text-red-600 font-extrabold hover:underline">✕ Hủy</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="card p-5 space-y-3">
+            <h4 class="font-extrabold text-sm">🤝 Danh sách bạn bè hiện tại (${friends.length})</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+              ${friends.length === 0 ? `<div class="col-span-full p-6 alt border b-theme text-center muted">Chưa có bạn bè nào. Hãy gửi lời mời kết bạn hoặc chấp nhận lời mời ở phía trên!</div>` : friends.map((uname) => {
+                const info = getPublicUserRecord(uname);
+                const dispName = (info && info.user.name) || uname;
+                return `
+                  <div class="p-3.5 alt border b-theme flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-extrabold truncate">${esc(dispName)}</div>
+                      <div class="text-[11px] muted truncate">@${esc(uname)}</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button type="button" onclick="openUserProfile('${esc(uname)}')" class="px-2.5 py-1.5 card border b-theme font-bold">🪪</button>
+                      <button type="button" onclick="state.activeChatUsername='${esc(uname)}'; switchMainTab('messages')" class="px-3 py-1.5 btn-accent font-bold">💬 Nhắn</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
           </div>
         </div>
       `;
     }
 
-    function quickAddFriend() {
+    function sendFriendRequestFromInput() {
       const inp = document.getElementById('friendAddInput');
       const uname = String((inp && inp.value) || '').trim().toLowerCase().replace(/^@+/, '');
-      if (!uname || uname === state.user.username) return showToast('Vui lòng nhập ID hợp lệ khác bạn.');
-      state.data.friends = Array.from(new Set([...(state.data.friends || []), uname]));
-      persistModule('friends');
+      if (inp) inp.value = '';
+      sendFriendRequest(uname);
+    }
+
+    async function sendFriendRequest(targetUsername) {
+      const uname = String(targetUsername || '').trim().toLowerCase().replace(/^@+/, '');
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!uname || uname === me) return showToast('Vui lòng nhập ID hợp lệ khác bạn.');
+      if ((state.data.friends || []).includes(uname)) return showToast(`Bạn và @${uname} đã là bạn bè!`);
+      if ((state.data.friendRequestsOut || []).includes(uname)) return showToast(`Bạn đã gửi lời mời cho @${uname} rồi.`);
+
+      state.data.friendRequestsOut = Array.from(new Set([...(state.data.friendRequestsOut || []), uname]));
+      persistModule('friendRequestsOut');
+
+      const db = readLocalDB();
+      if (db.users[uname]) {
+        db.users[uname].data = db.users[uname].data || createBlankUserData(db.users[uname].user);
+        const listIn = db.users[uname].data.friendRequestsIn || [];
+        if (!listIn.some((x) => (typeof x === 'string' ? x : x.username) === me)) {
+          db.users[uname].data.friendRequestsIn = [{ username: me, name: state.user.name }, ...listIn];
+        }
+        writeLocalDB(db);
+      }
+
+      if (hasValidGasUrl()) {
+        await callAPI({
+          action: 'friendAction',
+          subAction: 'send',
+          fromUser: me,
+          fromName: state.user.name,
+          toUser: uname,
+        });
+      }
+
       render();
-      showToast(`Đã thêm @${uname} vào danh sách bạn bè!`);
+      showToast(`📨 Đã gửi lời mời kết bạn tới @${uname}!`);
+    }
+
+    async function acceptFriendRequest(fromUsername) {
+      const target = String(fromUsername || '').trim().toLowerCase();
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!target) return;
+
+      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => (typeof x === 'string' ? x : x.username) !== target);
+      state.data.friends = Array.from(new Set([...(state.data.friends || []), target]));
+      persistModule('friendRequestsIn');
+      persistModule('friends');
+
+      const db = readLocalDB();
+      if (db.users[target]) {
+        db.users[target].data = db.users[target].data || createBlankUserData(db.users[target].user);
+        db.users[target].data.friendRequestsOut = (db.users[target].data.friendRequestsOut || []).filter((x) => x !== me);
+        db.users[target].data.friends = Array.from(new Set([...(db.users[target].data.friends || []), me]));
+        writeLocalDB(db);
+      }
+
+      if (hasValidGasUrl()) {
+        await callAPI({
+          action: 'friendAction',
+          subAction: 'accept',
+          fromUser: target,
+          toUser: me,
+        });
+      }
+
+      render();
+      showToast(`🤝 Bạn và @${target} đã trở thành bạn bè!`);
+    }
+
+    async function declineFriendRequest(fromUsername) {
+      const target = String(fromUsername || '').trim().toLowerCase();
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!target) return;
+
+      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => (typeof x === 'string' ? x : x.username) !== target);
+      persistModule('friendRequestsIn');
+
+      const db = readLocalDB();
+      if (db.users[target]) {
+        db.users[target].data = db.users[target].data || createBlankUserData(db.users[target].user);
+        db.users[target].data.friendRequestsOut = (db.users[target].data.friendRequestsOut || []).filter((x) => x !== me);
+        writeLocalDB(db);
+      }
+
+      if (hasValidGasUrl()) {
+        await callAPI({
+          action: 'friendAction',
+          subAction: 'decline',
+          fromUser: target,
+          toUser: me,
+        });
+      }
+
+      render();
+      showToast(`🗑️ Đã xóa lời mời kết bạn từ @${target}.`);
+    }
+
+    async function cancelOutgoingFriendRequest(toUsername) {
+      const target = String(toUsername || '').trim().toLowerCase();
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!target) return;
+
+      state.data.friendRequestsOut = (state.data.friendRequestsOut || []).filter((x) => x !== target);
+      persistModule('friendRequestsOut');
+
+      if (hasValidGasUrl()) {
+        await callAPI({
+          action: 'friendAction',
+          subAction: 'decline',
+          fromUser: me,
+          toUser: target,
+        });
+      }
+
+      render();
+      showToast(`Đã hủy lời mời kết bạn tới @${target}.`);
     }
 
     function renderMessagesTab() {
+      const me = String(state.user.username || '').trim().toLowerCase();
       const friends = state.data.friends || [];
-      const activePeer = state.activeChatUsername || friends[0] || '';
-      const key = [state.user.username, activePeer].sort().join('__');
+      const threadPeers = Object.keys(state.data.messagesByThread || {})
+        .map((k) => {
+          const parts = k.split('__');
+          return parts[0] === me ? parts[1] : (parts[1] === me ? parts[0] : '');
+        })
+        .filter(Boolean);
+
+      const allPeers = Array.from(new Set([
+        ...(state.activeChatUsername ? [state.activeChatUsername] : []),
+        ...friends,
+        ...threadPeers,
+      ]));
+
+      const activePeer = state.activeChatUsername || allPeers[0] || '';
+      const key = [me, activePeer].sort().join('__');
       const msgs = (activePeer && state.data.messagesByThread && state.data.messagesByThread[key]) || [];
+      const peerInfo = activePeer ? getPublicUserRecord(activePeer) : null;
 
       return `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 text-xs">
-          <div class="md:col-span-4 card p-4 space-y-2 h-fit">
-            <h3 class="font-extrabold text-sm">💬 Hội thoại</h3>
-            ${friends.length === 0 ? `<div class="p-3 alt border b-theme muted">Thêm bạn bè ở tab Bạn bè để bắt đầu nhắn tin.</div>` : friends.map((u) => `
-              <button type="button" onclick="state.activeChatUsername='${esc(u)}'; render()" class="w-full p-2.5 rounded-xl text-left font-bold ${activePeer === u ? 'btn-accent' : 'alt border b-theme'}">@${esc(u)}</button>
-            `).join('')}
+          <div class="md:col-span-4 card p-4 space-y-3 h-fit">
+            <div class="flex items-center justify-between">
+              <h3 class="font-extrabold text-sm">💬 Hội thoại</h3>
+              <button type="button" onclick="syncSocialAndLeaderboardFromCloud(false)" class="px-2.5 py-1 alt border b-theme font-bold">↻ Tải tin mới</button>
+            </div>
+            <div class="flex gap-1.5">
+              <input id="directChatUserInput" placeholder="Nhập @ID để nhắn..." class="flex-1 px-2.5 py-1.5 alt border b-theme outline-none font-bold" />
+              <button type="button" onclick="startDirectChatByInput()" class="btn-accent px-3 py-1.5 font-extrabold">Mở</button>
+            </div>
+            <div class="space-y-1.5">
+              ${allPeers.length === 0 ? `<div class="p-3 alt border b-theme muted">Nhập @ID ở trên hoặc kết bạn ở tab Bạn bè để bắt đầu trò chuyện.</div>` : allPeers.map((u) => {
+                const uInfo = getPublicUserRecord(u);
+                const uName = (uInfo && uInfo.user.name) || u;
+                return `
+                  <button type="button" onclick="state.activeChatUsername='${esc(u)}'; syncSocialAndLeaderboardFromCloud(true); render()" class="w-full p-2.5 rounded-xl text-left flex items-center justify-between ${activePeer === u ? 'btn-accent' : 'alt border b-theme'}">
+                    <div>
+                      <div class="font-extrabold">${esc(uName)}</div>
+                      <div class="text-[10px] opacity-80">@${esc(u)}</div>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
           </div>
-          <div class="md:col-span-8 card p-4 flex flex-col justify-between min-h-[340px] space-y-3">
-            ${!activePeer ? `<div class="m-auto muted">Chọn một người bạn để nhắn tin.</div>` : `
-              <div class="font-extrabold border-b b-theme pb-2">Đang trò chuyện với @${esc(activePeer)}</div>
-              <div class="flex-1 space-y-2 max-h-64 overflow-y-auto">
-                ${msgs.length === 0 ? `<div class="muted text-center py-8">Hãy gửi lời chào đầu tiên!</div>` : msgs.map((m) => `
-                  <div class="flex ${m.sender === state.user.username ? 'justify-end' : 'justify-start'}">
-                    <div class="px-3.5 py-2 rounded-2xl max-w-xs ${m.sender === state.user.username ? 'btn-accent' : 'alt border b-theme'}">
-                      <div>${esc(m.text)}</div>
+
+          <div class="md:col-span-8 card p-4 flex flex-col justify-between min-h-[380px] space-y-3">
+            ${!activePeer ? `<div class="m-auto muted">Chọn một cuộc trò chuyện hoặc nhập @ID ở cột bên trái.</div>` : `
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b b-theme pb-2.5">
+                <div>
+                  <div class="font-extrabold text-sm">${esc((peerInfo && peerInfo.user.name) || activePeer)} <span class="muted font-normal">(@${esc(activePeer)})</span></div>
+                  <div class="text-[11px] muted">Tin nhắn được đồng bộ hai chiều qua Google Sheets</div>
+                </div>
+                <div class="flex gap-1.5">
+                  <button type="button" onclick="openUserProfile('${esc(activePeer)}')" class="px-3 py-1.5 alt border b-theme font-bold">🪪 Trang cá nhân</button>
+                  <button type="button" onclick="syncSocialAndLeaderboardFromCloud(false)" class="px-3 py-1.5 alt border b-theme font-bold">↻ Làm mới</button>
+                </div>
+              </div>
+
+              <div id="chatMessagesBox" class="flex-1 space-y-2 max-h-72 overflow-y-auto pr-1">
+                ${msgs.length === 0 ? `<div class="muted text-center py-10">Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên tới @${esc(activePeer)}!</div>` : msgs.map((m) => `
+                  <div class="flex ${m.sender === me ? 'justify-end' : 'justify-start'}">
+                    <div class="px-3.5 py-2 rounded-2xl max-w-xs sm:max-w-md ${m.sender === me ? 'btn-accent' : 'alt border b-theme'}">
+                      <div class="break-words">${esc(m.text)}</div>
                       <div class="text-[10px] opacity-75 mt-0.5">${esc(m.time || '')}</div>
                     </div>
                   </div>
                 `).join('')}
               </div>
+
               <form onsubmit="sendChatMessageSubmit(event, '${esc(activePeer)}')" class="flex gap-2 pt-2 border-t b-theme">
-                <input id="chatMsgInput" required placeholder="Nhập tin nhắn..." class="flex-1 px-3 py-2 alt border b-theme outline-none" />
+                <input id="chatMsgInput" required placeholder="Nhập tin nhắn gửi tới @${esc(activePeer)}..." class="flex-1 px-3 py-2 alt border b-theme outline-none" />
                 <button class="btn-accent px-4 py-2 font-extrabold">Gửi</button>
               </form>
             `}
@@ -1429,23 +2029,71 @@
       `;
     }
 
-    function sendChatMessageSubmit(e, peer) {
-      e.preventDefault();
-      const inp = document.getElementById('chatMsgInput');
-      const text = String((inp && inp.value) || '').trim();
-      if (!text || !peer) return;
-      const key = [state.user.username, peer].sort().join('__');
-      state.data.messagesByThread = { ...(state.data.messagesByThread || {}) };
-      state.data.messagesByThread[key] = [
-        ...(state.data.messagesByThread[key] || []),
-        { sender: state.user.username, text, time: `${fmtVN(todayStr())} ${new Date().toTimeString().slice(0, 5)}` },
-      ];
-      persistModule('messagesByThread');
+    function startDirectChatByInput() {
+      const inp = document.getElementById('directChatUserInput');
+      const uname = String((inp && inp.value) || '').trim().toLowerCase().replace(/^@+/, '');
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!uname || uname === me) return showToast('Vui lòng nhập @ID hợp lệ khác bạn.');
+      state.activeChatUsername = uname;
+      syncSocialAndLeaderboardFromCloud(true);
       render();
     }
 
+    async function sendChatMessageSubmit(e, peer) {
+      e.preventDefault();
+      const inp = document.getElementById('chatMsgInput');
+      const text = String((inp && inp.value) || '').trim();
+      const cleanPeer = String(peer || '').trim().toLowerCase();
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!text || !cleanPeer) return;
+
+      const now = new Date();
+      const timeLabel = `${fmtVN(todayStr())} ${now.toTimeString().slice(0, 5)}`;
+      const msgObj = {
+        id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        ts: now.getTime(),
+        sender: me,
+        receiver: cleanPeer,
+        text,
+        time: timeLabel,
+      };
+
+      const key = [me, cleanPeer].sort().join('__');
+      state.data.messagesByThread = { ...(state.data.messagesByThread || {}) };
+      state.data.messagesByThread[key] = [...(state.data.messagesByThread[key] || []), msgObj];
+      persistModule('messagesByThread');
+
+      const db = readLocalDB();
+      if (db.users[cleanPeer]) {
+        db.users[cleanPeer].data = db.users[cleanPeer].data || createBlankUserData(db.users[cleanPeer].user);
+        db.users[cleanPeer].data.messagesByThread = { ...(db.users[cleanPeer].data.messagesByThread || {}) };
+        db.users[cleanPeer].data.messagesByThread[key] = [...(db.users[cleanPeer].data.messagesByThread[key] || []), msgObj];
+        writeLocalDB(db);
+      }
+
+      render();
+      const box = document.getElementById('chatMessagesBox');
+      if (box) box.scrollTop = box.scrollHeight;
+
+      if (hasValidGasUrl()) {
+        const res = await callAPI({
+          action: 'sendMessage',
+          msgId: msgObj.id,
+          ts: msgObj.ts,
+          sender: me,
+          senderName: state.user.name,
+          receiver: cleanPeer,
+          text,
+          time: timeLabel,
+        });
+        if (!res || !res.ok) {
+          showToast('⚠️ Lỗi gửi tin lên Google Sheets: ' + ((res && res.error) || 'Kiểm tra lại Code.gs'));
+        }
+      }
+    }
+
     // =========================================================================
-    // TAB 4: THÓI QUEN, HỌC TẬP & CẢM XÚC
+    // TAB 5: THÓI QUEN, HỌC TẬP & CẢM XÚC
     // =========================================================================
     function renderHabitsTab() {
       const habits = state.data.habits || [];
@@ -1634,7 +2282,7 @@
     }
 
     // =========================================================================
-    // TAB 5: CORNELL NOTE & VISION BOARD (TÍNH NĂNG MỚI v3.2)
+    // TAB 6: CORNELL NOTE (FONT & MÀU CHỮ) & VISION BOARD (DÁN ẢNH NỐI DÂY ĐỎ)
     // =========================================================================
     const CORNELL_FONT_OPTIONS = [
       { id: 'sans', label: 'Hiện đại (Sans)', css: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
@@ -2112,7 +2760,7 @@
     }
 
     // =========================================================================
-    // TAB 6: LỚP HỌC & GIA SƯ / GIÁO VIÊN
+    // TAB 7: LỚP HỌC & GIA SƯ / GIÁO VIÊN
     // =========================================================================
     function renderClassesTab() {
       const classes = state.classes || [];
@@ -2329,7 +2977,7 @@
     }
 
     // =========================================================================
-    // TAB 7: THEO DÕI RIÊNG & IN PHIẾU HỌC PHÍ RIÊNG TỪNG LỚP
+    // TAB 8: THEO DÕI RIÊNG & IN PHIẾU HỌC PHÍ RIÊNG TỪNG LỚP
     // =========================================================================
     function renderAnalyticsTab() {
       const week = getWeekDates();
@@ -2545,7 +3193,7 @@
     }
 
     // =========================================================================
-    // TAB 8: CÀI ĐẶT, TẠO/XÓA TÀI KHOẢN & GIỚI THIỆU PHIÊN BẢN v3.2
+    // TAB 9: CÀI ĐẶT, TẠO/XÓA TÀI KHOẢN & GIỚI THIỆU PHIÊN BẢN v3.3
     // =========================================================================
     function renderSettingsTab() {
       const th = state.data.theme || { mode: 'warm', accent: '#6366f1' };
@@ -2611,20 +3259,20 @@
             <div class="space-y-2.5">
               <div class="font-extrabold text-sm">✨ Các tính năng được cập nhật trong ${esc(APP_VERSION_LABEL)}:</div>
               <div class="p-3 alt border b-theme space-y-1">
-                <div class="font-extrabold">1. ⚡ Nhiệm vụ EXP tự động xác minh &amp; Trần 80 EXP/ngày</div>
-                <p class="muted leading-relaxed">Hệ thống tự động kiểm tra tiến độ thực tế để mở khóa nút nhận thưởng (không tự tick thủ công) và giới hạn tối đa <strong>80 EXP/ngày</strong>.</p>
+                <div class="font-extrabold">1. 💬 Sửa lỗi Nhắn tin hai chiều qua Google Sheets</div>
+                <p class="muted leading-relaxed">Tin nhắn gửi đi được lưu đồng bộ lên Google Sheets và hiển thị đầy đủ trên cả hai phía người gửi – người nhận.</p>
               </div>
               <div class="p-3 alt border b-theme space-y-1">
-                <div class="font-extrabold">2. 🖨️ In phiếu học phí riêng cho từng lớp</div>
-                <p class="muted leading-relaxed">Bổ sung nút <strong>In phiếu</strong> ngay tại từng dòng lớp học để xuất phiếu thu/xác nhận học phí riêng biệt theo từng lớp.</p>
+                <div class="font-extrabold">2. 👥 Lời mời kết bạn có nút ✓ Chấp nhận hoặc ✕ Xóa</div>
+                <p class="muted leading-relaxed">Người nhận lời mời kết bạn có thể bấm <strong>Chấp nhận</strong> để trở thành bạn bè hoặc bấm <strong>Xóa</strong> lời mời ngay tại tab Bạn bè.</p>
               </div>
               <div class="p-3 alt border b-theme space-y-1">
-                <div class="font-extrabold">3. 📓 Ghi chú phương pháp Cornell Note &amp; 🎯 Vision Board</div>
-                <p class="muted leading-relaxed">Ghi chép 3 vùng chuẩn Cornell và xây dựng bảng tầm nhìn mục tiêu dài hạn kèm thanh tiến độ trực quan.</p>
+                <div class="font-extrabold">3. 🔐 Chế độ Riêng tư / Công khai tùy chọn chi tiết</div>
+                <p class="muted leading-relaxed">Chế độ <strong>Riêng tư</strong> chỉ hiển thị Tên và @ID; chế độ <strong>Công khai</strong> cho phép tick chọn từng thông tin người khác được phép xem.</p>
               </div>
               <div class="p-3 alt border b-theme space-y-1">
-                <div class="font-extrabold">4. 👤 Tự tạo tài khoản mới &amp; Xóa tài khoản vĩnh viễn</div>
-                <p class="muted leading-relaxed">Cho phép người dùng tự tạo tài khoản mới hoặc xóa vĩnh viễn tài khoản khỏi hệ thống và Google Sheets khi không sử dụng nữa.</p>
+                <div class="font-extrabold">4. 🏆 Tự động cập nhật Bảng xếp hạng EXP</div>
+                <p class="muted leading-relaxed">Tự động đồng bộ điểm EXP và cấp độ của mọi tài khoản lên Bảng xếp hạng cộng đồng.</p>
               </div>
             </div>
           </div>
@@ -2780,12 +3428,21 @@
                 ...blank,
                 ...(rec.data || {}),
                 theme: { ...blank.theme, ...((rec.data && rec.data.theme) || {}) },
-                profile: { ...blank.profile, ...((rec.data && rec.data.profile) || {}) },
+                profile: {
+                  ...blank.profile,
+                  ...((rec.data && rec.data.profile) || {}),
+                  publicFields: {
+                    ...DEFAULT_PUBLIC_FIELDS,
+                    ...((rec.data && rec.data.profile && rec.data.profile.publicFields) || {}),
+                  },
+                },
                 visionBoard: Array.isArray(rec.data && rec.data.visionBoard) ? rec.data.visionBoard : [],
                 notifications: Array.isArray(rec.data && rec.data.notifications) ? rec.data.notifications : blank.notifications,
               };
               state.classes = rec.classes || [];
               ensureSystemUpdateNotification();
+              syncMyLeaderboardScore();
+              syncSocialAndLeaderboardFromCloud(true);
             }
           }
         }
