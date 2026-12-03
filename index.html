@@ -1658,10 +1658,20 @@
                 <div class="muted">@${esc(state.user.username)} · Cấp ${exp.level} (${exp.totalExp} EXP)</div>
               </div>
             </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${['🐱', '🐶', '🦊', '🐼', '🐰', '🦁', '🐸', '🐧', '✨', '🌸'].map((em) => `
-                <button type="button" onclick="state.user.avatarUrl=''; state.user.avatarEmoji='${em}'; syncProfileToCloud(); render()" class="w-8 h-8 rounded-xl border b-theme flex items-center justify-center text-base ${state.user.avatarEmoji === em ? 'btn-accent' : 'alt'}">${em}</button>
-              `).join('')}
+            <div class="p-3 alt border b-theme space-y-2">
+              <div class="font-bold">🖼️ Đổi ảnh đại diện từ thiết bị hoặc chọn biểu tượng</div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="px-3 py-1.5 btn-accent font-bold cursor-pointer">
+                  📁 Chọn ảnh từ thiết bị
+                  <input type="file" accept="image/*" onchange="handleAvatarFileUpload(event)" class="hidden" />
+                </label>
+                ${state.user.avatarUrl ? `<button type="button" onclick="clearCustomAvatarImage()" class="px-3 py-1.5 card border b-theme font-bold text-red-600">Xóa ảnh tải lên</button>` : ''}
+              </div>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                ${['🐱', '🐶', '🦊', '🐼', '🐰', '🦁', '🐸', '🐧', '✨', '🌸'].map((em) => `
+                  <button type="button" onclick="state.user.avatarUrl=''; state.user.avatarEmoji='${em}'; syncProfileToCloud(); render()" class="w-8 h-8 rounded-xl border b-theme flex items-center justify-center text-base ${!state.user.avatarUrl && state.user.avatarEmoji === em ? 'btn-accent' : 'card'}">${em}</button>
+                `).join('')}
+              </div>
             </div>
             <div class="p-3 alt border b-theme flex items-center justify-between font-bold">
               <span>Chế độ hiển thị hiện tại:</span>
@@ -1745,6 +1755,37 @@
         accountVisibility: mode === 'private' ? 'private' : 'public',
       };
       render();
+    }
+
+    function handleAvatarFileUpload(e) {
+      const file = e.target && e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = async () => {
+          const canvas = document.createElement('canvas');
+          const maxSide = 256;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          state.user.avatarUrl = canvas.toDataURL('image/jpeg', 0.8);
+          await syncProfileToCloud();
+          render();
+          showToast('🖼️ Đã cập nhật ảnh đại diện mới!');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function clearCustomAvatarImage() {
+      state.user.avatarUrl = '';
+      await syncProfileToCloud();
+      render();
+      showToast('Đã gỡ ảnh đại diện tải lên.');
     }
 
     function saveCustomProfileSubmit(e) {
