@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="LifeOS" />
-  <title>LifeOS — Không gian theo dõi cuộc sống & học tập</title>
+  <meta name="apple-mobile-web-app-title" content="Mèo Lười" />
+  <title>Mèo Lười — Không gian theo dõi cuộc sống & học tập</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
@@ -184,7 +184,7 @@
 
     function getLocalDB() {
       try {
-        return JSON.parse(localStorage.getItem('lifeos_free_v1_db') || 'null') || {
+        return JSON.parse(localStorage.getItem('mèo lười_free_v1_db') || 'null') || {
           users: [], modules: {}, classes: [], feedbacks: [], config: { chibiLockedForUsers: true },
         };
       } catch {
@@ -192,7 +192,7 @@
       }
     }
     function saveLocalDB(db) {
-      localStorage.setItem('lifeos_free_v1_db', JSON.stringify(db));
+      localStorage.setItem('mèo lười_free_v1_db', JSON.stringify(db));
     }
 
     function localMockAPI(p) {
@@ -351,7 +351,7 @@
             tag: 'Hướng dẫn',
             date: todayStr(),
             content:
-              'Chào mừng bạn đến với LifeOS! Tài khoản mới của bạn hoàn toàn trống để bạn tự sắp xếp trên cả điện thoại và máy tính:\n' +
+              'Chào mừng bạn đến với Mèo Lười! Tài khoản mới của bạn hoàn toàn trống để bạn tự sắp xếp trên cả điện thoại và máy tính:\n' +
               '1. Vào "Thói quen & Học tập" để thêm thói quen và bấm Đã làm / Chưa làm mỗi ngày.\n' +
               '2. Vào "Theo dõi cảm xúc" để ghi tâm trạng hằng ngày theo 5 nhóm cảm xúc.\n' +
               '3. Vào "Theo dõi dữ liệu" để xem biểu đồ tiến độ 7 ngày, thống kê cảm xúc & học phí.\n' +
@@ -523,7 +523,7 @@
           <div class="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 card overflow-hidden">
             <div class="md:col-span-5 p-6 sm:p-7 text-white flex flex-col justify-between gap-5" style="background: var(--accent)">
               <div class="space-y-2.5">
-                <span class="inline-block px-3 py-1 rounded-full bg-white/20 text-xs font-bold"> LifeOS v1.1 · Điện thoại & Máy tính</span>
+                <span class="inline-block px-3 py-1 rounded-full bg-white/20 text-xs font-bold"> Mèo Lười v1.1 · Điện thoại & Máy tính</span>
                 <h1 class="text-xl sm:text-2xl font-extrabold leading-snug">Không gian theo dõi cuộc sống, học tập & lớp gia sư</h1>
                 <p class="text-xs opacity-90 leading-relaxed">
                   Đồng bộ tự động giữa Điện thoại và Máy tính. Hỗ trợ cài ra màn hình chính như ứng dụng di động!
@@ -570,7 +570,7 @@
                 <form onsubmit="handleLoginSubmit(event)" class="space-y-4 text-base sm:text-xs">
                   <input id="logUser" required placeholder="ID / Username của bạn" class="w-full px-3.5 py-3 alt border b-theme outline-none font-bold" />
                   <input id="logPass" type="password" required placeholder="Mật khẩu" class="w-full px-3.5 py-3 alt border b-theme outline-none" />
-                  <button type="submit" class="w-full py-3 btn-accent font-extrabold text-sm">Đăng nhập vào LifeOS</button>
+                  <button type="submit" class="w-full py-3 btn-accent font-extrabold text-sm">Đăng nhập vào Mèo Lười</button>
                 </form>
               `}
             </div>
@@ -637,7 +637,7 @@
             <div class="flex items-center gap-2.5 min-w-0">
               ${renderAvatar(34)}
               <div class="min-w-0">
-                <p class="font-extrabold text-xs truncate">${nav.find((x) => x.id === state.tab)?.label || 'LifeOS'}</p>
+                <p class="font-extrabold text-xs truncate">${nav.find((x) => x.id === state.tab)?.label || 'Mèo Lười'}</p>
                 <p class="text-[10px] muted truncate">@${esc(u.username)} · 🔥${u.streak || 1}d</p>
               </div>
             </div>
@@ -675,7 +675,7 @@
           <!-- Main Content -->
           <main class="flex-1 p-3.5 sm:p-6 pb-24 lg:pb-8 max-w-5xl w-full mx-auto space-y-5">
             <div class="no-print hidden lg:flex items-center justify-between gap-2">
-              <h2 class="font-extrabold text-lg">${nav.find((x) => x.id === state.tab)?.label || 'LifeOS'}</h2>
+              <h2 class="font-extrabold text-lg">${nav.find((x) => x.id === state.tab)?.label || 'Mèo Lười'}</h2>
               <span class="text-xs muted">${fmtVN(todayStr())}</span>
             </div>
             ${renderActiveTab()}
@@ -772,7 +772,7 @@
               <div class="p-5 alt text-center space-y-1 text-xs">
                 <p class="text-2xl">🔒</p>
                 <p class="font-bold">Đang khóa (${streak}/7 ngày liên tục)</p>
-                <p class="muted">Quay lại sử dụng LifeOS mỗi ngày đủ 7 ngày để tự động mở khóa tính năng này!</p>
+                <p class="muted">Quay lại sử dụng Mèo Lười mỗi ngày đủ 7 ngày để tự động mở khóa tính năng này!</p>
               </div>
             ` : state.visitors.length === 0 ? '<p class="text-xs muted py-4 text-center">Đã mở khóa! Hiện chưa có lượt ghé thăm mới.</p>' : state.visitors.map((v) => `
               <div class="p-3 alt flex items-center justify-between text-xs">
