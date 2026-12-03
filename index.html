@@ -1,0 +1,1669 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="theme-color" content="#6366f1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="LifeOS" />
+  <title>LifeOS — Không gian theo dõi cuộc sống & học tập</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg-main: #faf7f2;
+      --bg-card: #ffffff;
+      --bg-alt: #f3eee5;
+      --text-main: #292524;
+      --text-muted: #78716c;
+      --border-col: rgba(41, 37, 36, 0.1);
+      --accent: #6366f1;
+    }
+    body.mode-light {
+      --bg-main: #f8fafc; --bg-card: #ffffff; --bg-alt: #f1f5f9;
+      --text-main: #0f172a; --text-muted: #64748b; --border-col: rgba(15, 23, 42, 0.09);
+    }
+    body.mode-dark {
+      --bg-main: #0f172a; --bg-card: #1e293b; --bg-alt: #273449;
+      --text-main: #f8fafc; --text-muted: #94a3b8; --border-col: rgba(148, 163, 184, 0.22);
+    }
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-col);
+      border-radius: 20px;
+      box-shadow: 0 4px 18px -6px rgba(0, 0, 0, 0.06);
+    }
+    .alt {
+      background-color: var(--bg-alt);
+      border-radius: 14px;
+    }
+    .b-theme { border-color: var(--border-col); }
+    .muted { color: var(--text-muted); }
+    .accent-text { color: var(--accent); }
+    .btn-accent {
+      background-color: var(--accent);
+      color: #ffffff;
+      border-radius: 14px;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn-accent:hover { opacity: 0.92; }
+    .btn-accent:active { transform: scale(0.98); }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 10px); }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; color: #000000 !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+  <!-- Toast thông báo -->
+  <div id="toast" class="hidden fixed top-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl sm:max-w-sm"></div>
+
+  <!-- Thanh báo đang đồng bộ Google Sheets -->
+  <div id="syncBar" class="hidden fixed top-4 left-4 z-50 bg-indigo-600 text-white text-xs font-bold px-3.5 py-2 rounded-full shadow-lg">
+    ⏳ Đang đồng bộ Google Sheets...
+  </div>
+
+  <!-- Vùng hiển thị chính -->
+  <div id="app"></div>
+
+  <script>
+    // =========================================================================
+    // DÁN LINK API GOOGLE APPS SCRIPT (ĐUÔI /exec) CỦA BẠN VÀO DÒNG DƯỚI ĐÂY
+    // =========================================================================
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbz-dNzsqiRXQdKRWH_68ceSv8seiuCTqmO2RShlnvsdr8cU62p66dnfKhpE9ezsnSqpcg/exec';
+
+    const IS_CLOUD_MODE = GAS_API_URL.startsWith('https://script.google.com/');
+
+    // =========================================================================
+    // HẰNG SỐ & TIỆN ÍCH
+    // =========================================================================
+    const MOOD_GROUPS = [
+      { id: 'ph', label: '☀️ Dễ chịu · Năng lượng cao', color: '#f59e0b', items: ['Hào hứng', 'Vui vẻ', 'Tự hào', 'Có cảm hứng', 'Nhiệt huyết', 'Lạc quan'] },
+      { id: 'pl', label: '🌿 Dễ chịu · Năng lượng thấp', color: '#10b981', items: ['Bình yên', 'Thư giãn', 'Nhẹ nhõm', 'Hài lòng', 'Biết ơn', 'An toàn'] },
+      { id: 'uh', label: '⚡ Khó chịu · Năng lượng cao', color: '#ef4444', items: ['Lo lắng', 'Áp lực', 'Quá tải', 'Bực bội', 'Tức giận', 'Sốt ruột', 'Khó chịu'] },
+      { id: 'ul', label: '🌧️ Khó chịu · Năng lượng thấp', color: '#6366f1', items: ['Mệt mỏi', 'Kiệt sức', 'Buồn bã', 'Chán nản', 'Cô đơn', 'Thất vọng', 'Trống rỗng'] },
+      { id: 'nu', label: '☁️ Trung tính', color: '#64748b', items: ['Bình thường', 'Ổn', 'Không rõ cảm xúc', 'Lửng lơ'] },
+    ];
+
+    const BODY_CHIPS = ['Nhẹ người', 'Tràn năng lượng', 'Căng vai gáy', 'Nặng đầu', 'Tim đập nhanh', 'Mỏi mắt', 'Buồn ngủ'];
+    const HABIT_ICONS = ['💧', '📚', '🏃‍♀️', '✍️', '🧘‍♀️', '🎯', '💻', '🥗', '😴', '✨'];
+
+    function todayStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function fmtVN(iso) {
+      if (!iso || !iso.includes('-')) return iso || '';
+      const [y, m, d] = iso.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function fmtVND(n) {
+      return (Number(n) || 0).toLocaleString('vi-VN') + 'đ';
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function getWeekDates() {
+      const now = new Date();
+      const day = now.getDay();
+      const diff = (day === 0 ? -6 : 1) - day;
+      const mon = new Date(now);
+      mon.setDate(now.getDate() + diff);
+      const names = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+      return Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(mon);
+        d.setDate(mon.getDate() + i);
+        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return { iso, label: names[i], short: `${d.getDate()}/${d.getMonth() + 1}` };
+      });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+
+    function setSyncing(on) {
+      document.getElementById('syncBar').classList.toggle('hidden', !on);
+    }
+
+    function compressImageToBase64(file, maxWidth, cb) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const ratio = Math.min(1, maxWidth / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * ratio);
+          canvas.height = Math.round(img.height * ratio);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          cb(dataUrl, dataUrl.split(',')[1]);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // KẾT NỐI GOOGLE APPS SCRIPT (HOẶC CHẠY CỤC BỘ KHI CHƯA DÁN LINK)
+    // =========================================================================
+    async function callAPI(payload) {
+      if (!IS_CLOUD_MODE) return localMockAPI(payload);
+      setSyncing(true);
+      try {
+        const res = await fetch(GAS_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+        });
+        return await res.json();
+      } catch (err) {
+        return { ok: false, error: 'Không kết nối được Google Apps Script. Hãy kiểm tra lại quyền Deploy = Anyone!' };
+      } finally {
+        setSyncing(false);
+      }
+    }
+
+    function getLocalDB() {
+      try {
+        return JSON.parse(localStorage.getItem('lifeos_free_v1_db') || 'null') || {
+          users: [], modules: {}, classes: [], feedbacks: [], config: { chibiLockedForUsers: true },
+        };
+      } catch {
+        return { users: [], modules: {}, classes: [], feedbacks: [], config: { chibiLockedForUsers: true } };
+      }
+    }
+    function saveLocalDB(db) {
+      localStorage.setItem('lifeos_free_v1_db', JSON.stringify(db));
+    }
+
+    function localMockAPI(p) {
+      const db = getLocalDB();
+      if (p.action === 'register') {
+        const id = String(p.username || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+        if (id.length < 3 || ['admin', 'root', 'creator'].includes(id)) {
+          return { ok: false, error: 'ID cần ít nhất 3 ký tự và không trùng từ khóa hệ thống.' };
+        }
+        if (db.users.some((u) => u.username === id)) {
+          return { ok: false, error: `ID @${id} đã có người sử dụng!` };
+        }
+        const user = {
+          uid: 'uid_' + Date.now(), username: id, password: p.password, name: p.name || id,
+          role: db.users.length === 0 ? 'admin' : 'user', gender: p.gender || 'female',
+          avatarEmoji: p.avatarEmoji || '✨', avatarUrl: '', streak: 1, loginDates: [todayStr()], createdAt: todayStr(),
+        };
+        db.users.push(user);
+        saveLocalDB(db);
+        return { ok: true, user, modules: {}, config: db.config };
+      }
+      if (p.action === 'login') {
+        const id = String(p.username || '').trim().toLowerCase();
+        const found = db.users.find((u) => u.username === id && u.password === p.password);
+        if (!found) return { ok: false, error: 'Sai ID hoặc mật khẩu!' };
+        return { ok: true, user: found, modules: db.modules[found.uid] || {}, config: db.config };
+      }
+      if (p.action === 'saveModule') {
+        if (!db.modules[p.uid]) db.modules[p.uid] = {};
+        db.modules[p.uid][p.moduleKey] = p.data;
+        saveLocalDB(db);
+        return { ok: true };
+      }
+      if (p.action === 'updateAvatar') {
+        const u = db.users.find((x) => x.uid === p.uid);
+        if (u) {
+          if (p.name) u.name = p.name;
+          if (p.avatarEmoji !== undefined) u.avatarEmoji = p.avatarEmoji;
+          if (p.avatarUrl !== undefined) u.avatarUrl = p.avatarUrl;
+          saveLocalDB(db);
+        }
+        return { ok: true };
+      }
+      if (p.action === 'uploadImage') {
+        return { ok: true, url: 'data:image/jpeg;base64,' + p.base64Data };
+      }
+      if (p.action === 'createClass') {
+        const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+        const cls = {
+          classId: 'cls_' + Date.now(), code, name: p.name, subject: p.subject || 'Gia sư',
+          schedule: p.schedule || 'Linh hoạt', feePerSession: Number(p.feePerSession) || 0,
+          teacherUid: p.teacherUid, teacherName: p.teacherName, students: [], attendanceLogs: [],
+        };
+        db.classes.unshift(cls);
+        saveLocalDB(db);
+        return { ok: true, classItem: cls };
+      }
+      if (p.action === 'joinClass') {
+        const cls = db.classes.find((c) => c.code === String(p.code || '').trim().toUpperCase());
+        if (!cls) return { ok: false, error: 'Không tìm thấy lớp với mã này!' };
+        if (!cls.students.some((s) => s.uid === p.uid)) {
+          cls.students.push({ uid: p.uid, name: p.name, username: p.username, joinedAt: todayStr() });
+          saveLocalDB(db);
+        }
+        return { ok: true, classId: cls.classId, name: cls.name };
+      }
+      if (p.action === 'listClasses') {
+        const list = db.classes.filter((c) => c.teacherUid === p.uid || c.students.some((s) => s.uid === p.uid));
+        return { ok: true, classes: list };
+      }
+      if (p.action === 'addAttendance') {
+        const cls = db.classes.find((c) => c.classId === p.classId);
+        if (cls) {
+          cls.attendanceLogs.unshift({
+            attId: 'att_' + Date.now(), date: p.date || todayStr(), studentName: p.studentName,
+            status: p.status, proofNote: p.proofNote, proofImageUrl: p.proofImageUrl, submittedBy: p.submittedBy,
+          });
+          saveLocalDB(db);
+        }
+        return { ok: true };
+      }
+      if (p.action === 'submitFeedback') {
+        db.feedbacks.unshift({
+          fbId: 'fb_' + Date.now(), authorUid: p.authorUid, authorUsername: p.authorUsername,
+          category: p.category, title: p.title, content: p.content, status: 'new', adminReply: '', createdAt: todayStr(),
+        });
+        saveLocalDB(db);
+        return { ok: true };
+      }
+      if (p.action === 'adminStats') {
+        return { ok: true, totalUsers: db.users.length, totalClasses: db.classes.length, users: db.users, feedbacks: db.feedbacks, config: db.config };
+      }
+      if (p.action === 'replyFeedback') {
+        const fb = db.feedbacks.find((x) => x.fbId === p.fbId);
+        if (fb) { fb.status = p.status; fb.adminReply = p.adminReply; saveLocalDB(db); }
+        return { ok: true };
+      }
+      if (p.action === 'toggleChibiLock') {
+        db.config.chibiLockedForUsers = Boolean(p.locked);
+        saveLocalDB(db);
+        return { ok: true, chibiLockedForUsers: db.config.chibiLockedForUsers };
+      }
+      if (p.action === 'getVisitors') {
+        return { ok: true, visitors: [] };
+      }
+      return { ok: true };
+    }
+
+    // =========================================================================
+    // TRẠNG THÁI ỨNG DỤNG
+    // =========================================================================
+    const state = {
+      authMode: 'login',
+      user: null,
+      isDemo: false,
+      tab: 'dashboard',
+      mobileDrawerOpen: false,
+      config: { chibiLockedForUsers: true },
+      data: {
+        theme: { mode: 'warm', accent: '#6366f1' },
+        privacy: { habits: 'public', cornell: 'public', mood: 'private', classes: 'friends' },
+        habits: [],
+        studySchedule: [],
+        studySessions: [],
+        moodLogs: [],
+        cornellNotes: [],
+        notes: [],
+      },
+      classes: [],
+      selectedClassId: null,
+      visitors: [],
+      adminStats: null,
+      selectedEmotions: [],
+      selectedBody: [],
+      moodIntensity: 3,
+      activeCornellId: null,
+      pomoSec: 25 * 60,
+      pomoRunning: false,
+      attImageBase64: '',
+      attImagePreview: '',
+    };
+
+    function createBlankUserData() {
+      return {
+        theme: { mode: 'warm', accent: '#6366f1' },
+        privacy: { habits: 'public', cornell: 'public', mood: 'private', classes: 'friends' },
+        habits: [],
+        studySchedule: [],
+        studySessions: [],
+        moodLogs: [],
+        cornellNotes: [],
+        notes: [
+          {
+            id: 'guide_1',
+            title: '📘 Hướng dẫn bắt đầu cho tài khoản mới',
+            tag: 'Hướng dẫn',
+            date: todayStr(),
+            content:
+              'Chào mừng bạn đến với LifeOS! Tài khoản mới của bạn hoàn toàn trống để bạn tự sắp xếp trên cả điện thoại và máy tính:\n' +
+              '1. Vào "Thói quen & Học tập" để thêm thói quen và bấm Đã làm / Chưa làm mỗi ngày.\n' +
+              '2. Vào "Theo dõi cảm xúc" để ghi tâm trạng hằng ngày theo 5 nhóm cảm xúc.\n' +
+              '3. Vào "Theo dõi dữ liệu" để xem biểu đồ tiến độ 7 ngày, thống kê cảm xúc & học phí.\n' +
+              '4. Vào "Cornell Note" để ghi chép tự học và bấm In / Lưu PDF khổ A4.\n' +
+              '5. Vào "Lớp học & Gia sư" để tạo lớp sinh mã mời, điểm danh kèm ảnh minh chứng và tính học phí tự động.\n' +
+              '6. Trên điện thoại: bấm nút Chia sẻ / Menu trình duyệt -> chọn "Thêm vào màn hình chính" để dùng như App thật!',
+          },
+        ],
+      };
+    }
+
+    function loadDemoAccount() {
+      const t = todayStr();
+      const week = getWeekDates();
+      state.isDemo = true;
+      state.user = {
+        uid: 'demo_user', username: 'minhanh_mau', name: 'Minh Anh (Tài khoản mẫu)',
+        role: 'user', avatarEmoji: '🦊', avatarUrl: '', streak: 8,
+      };
+      state.data = {
+        theme: { mode: 'warm', accent: '#6366f1' },
+        privacy: { habits: 'public', cornell: 'public', mood: 'friends', classes: 'public' },
+        habits: [
+          { id: 'h1', icon: '💧', title: 'Uống đủ 2 lít nước', doneDates: [week[0].iso, week[1].iso, week[2].iso, t] },
+          { id: 'h2', icon: '📚', title: 'Đọc sách & tự học 45 phút', doneDates: [week[0].iso, week[2].iso, t] },
+          { id: 'h3', icon: '🏃‍♀️', title: 'Tập thể dục 20 phút', doneDates: [week[1].iso] },
+        ],
+        studySchedule: [
+          { id: 's1', date: t, time: '08:30 - 10:00', subject: 'Luyện đề IELTS Reading', done: true },
+          { id: 's2', date: t, time: '19:30 - 21:00', subject: 'Dạy gia sư lớp IELTS6', done: false },
+        ],
+        studySessions: [
+          { id: 'ss1', date: t, subject: 'IELTS Reading', minutes: 50 },
+          { id: 'ss2', date: week[0].iso, subject: 'Tự học từ vựng', minutes: 45 },
+        ],
+        moodLogs: [
+          {
+            id: 'm1', dateTime: t + ' 09:00', emotions: ['Hào hứng', 'Bình yên'],
+            intensity: 4, context: 'Hoàn thành buổi học sáng sớm', body: ['Nhẹ người'], note: 'Rất tập trung!',
+          },
+          {
+            id: 'm2', dateTime: week[0].iso + ' 21:15', emotions: ['Hài lòng', 'Biết ơn'],
+            intensity: 5, context: 'Dạy xong ca gia sư tối', body: ['Ấm áp'], note: 'Học sinh tiến bộ rõ.',
+          },
+        ],
+        cornellNotes: [
+          {
+            id: 'cn1', title: 'Phương pháp Lặp lại ngắt quãng (Spaced Repetition)', subject: 'Tự học',
+            date: t, font: 'Georgia, serif', color: '#1e293b',
+            cues: '1. Đường cong quên lãng?\n2. Mốc ôn tập vàng?',
+            notes: '- Ôn lại sau 1 ngày, 3 ngày, 7 ngày và 21 ngày.\n- Tự che đáp án để kiểm tra giúp nhớ sâu gấp đôi.',
+            summary: 'Kết hợp Cornell Note + ôn tập theo chu kỳ giúp học ít mà nhớ lâu.',
+          },
+        ],
+        notes: [
+          { id: 'n1', title: 'Mục tiêu tháng này', tag: 'Kế hoạch', date: t, content: 'Duy trì chuỗi học tập trên 7 ngày và hoàn thành giáo án gia sư.' },
+        ],
+      };
+      state.activeCornellId = 'cn1';
+      state.visitors = [
+        { name: 'Hoàng Minh', username: 'hoangminh', section: 'Thói quen & Cornell Note', viewedAt: t + ' · 09:40' },
+        { name: 'Khánh Linh', username: 'khanhlinh', section: 'Trang cá nhân', viewedAt: t + ' · 08:12' },
+      ];
+      state.classes = [
+        {
+          classId: 'cls_demo', code: 'IELTS6', name: 'Lớp Gia sư Tiếng Anh 6.5+', subject: 'Tiếng Anh',
+          schedule: 'Thứ 3 & Thứ 5 · 19:30', feePerSession: 200000, teacherUid: 'demo_user',
+          teacherName: 'Minh Anh', students: [{ name: 'Nguyễn Gia Huy', username: 'giahuy' }],
+          attendanceLogs: [
+            { attId: 'a1', date: t, studentName: 'Nguyễn Gia Huy', status: 'present', proofNote: 'Đã chấm bài Writing Task 1', proofImageUrl: '', submittedBy: 'Giáo viên' },
+          ],
+        },
+      ];
+      state.selectedClassId = 'cls_demo';
+      state.tab = 'dashboard';
+      applyTheme();
+      render();
+      showToast('Đang xem thử Tài khoản Mẫu (dữ liệu mẫu không ghi đè lên Google Sheets).');
+    }
+
+    function applyTheme() {
+      const t = state.data.theme || { mode: 'warm', accent: '#6366f1' };
+      document.body.classList.remove('mode-light', 'mode-dark');
+      if (t.mode === 'light') document.body.classList.add('mode-light');
+      if (t.mode === 'dark') document.body.classList.add('mode-dark');
+      document.documentElement.style.setProperty('--accent', t.accent || '#6366f1');
+    }
+
+    async function persistModule(moduleKey) {
+      if (state.isDemo || !state.user) return;
+      const res = await callAPI({
+        action: 'saveModule',
+        uid: state.user.uid,
+        moduleKey,
+        data: state.data[moduleKey],
+      });
+      if (!res.ok) showToast(res.error || 'Lỗi lưu dữ liệu!');
+    }
+
+    async function refreshClasses() {
+      if (state.isDemo || !state.user) return;
+      const res = await callAPI({ action: 'listClasses', uid: state.user.uid });
+      if (res.ok) {
+        state.classes = res.classes || [];
+        if (!state.selectedClassId && state.classes[0]) state.selectedClassId = state.classes[0].classId;
+        render();
+      }
+    }
+
+    async function refreshAdminStats() {
+      if (!state.user || state.user.role !== 'admin') return;
+      const res = await callAPI({ action: 'adminStats', adminUid: state.user.uid });
+      if (res.ok) {
+        state.adminStats = res;
+        state.config = res.config || state.config;
+        render();
+      } else {
+        showToast(res.error || 'Không tải được thống kê Admin.');
+      }
+    }
+
+    // Đồng hồ Pomodoro
+    setInterval(() => {
+      if (!state.pomoRunning) return;
+      if (state.pomoSec <= 1) {
+        state.pomoRunning = false;
+        state.pomoSec = 25 * 60;
+        state.data.studySessions = [
+          { id: 'ss_' + Date.now(), date: todayStr(), subject: 'Phiên tập trung 25p', minutes: 25 },
+          ...(state.data.studySessions || []),
+        ];
+        persistModule('studySessions');
+        showToast('🎉 Hoàn thành 25 phút tập trung học tập!');
+        render();
+      } else {
+        state.pomoSec -= 1;
+      }
+      const el = document.getElementById('pomoDisplay');
+      if (el) {
+        el.textContent = `${String(Math.floor(state.pomoSec / 60)).padStart(2, '0')}:${String(state.pomoSec % 60).padStart(2, '0')}`;
+      }
+    }, 1000);
+
+    // =========================================================================
+    // RENDER GIAO DIỆN CHÍNH (TƯƠNG THÍCH MOBILE & DESKTOP)
+    // =========================================================================
+    function render() {
+      const root = document.getElementById('app');
+      if (!state.user) {
+        root.innerHTML = renderAuthPage();
+        return;
+      }
+      root.innerHTML = renderMainLayout();
+    }
+
+    function renderCloudBanner() {
+      if (IS_CLOUD_MODE) return '';
+      return `
+        <div class="no-print bg-amber-500 text-white text-[11px] sm:text-xs font-bold px-3 py-2 text-center">
+          ⚠️ Đang chạy chế độ xem thử cục bộ. Để đồng bộ Điện thoại & Máy tính qua Google Sheets, hãy dán Link Apps Script (/exec) vào <code>GAS_API_URL</code> trong file <code>index.html</code>!
+        </div>`;
+    }
+
+    function renderAuthPage() {
+      const isReg = state.authMode === 'register';
+      return `
+        ${renderCloudBanner()}
+        <div class="min-h-screen flex items-center justify-center p-4">
+          <div class="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 card overflow-hidden">
+            <div class="md:col-span-5 p-6 sm:p-7 text-white flex flex-col justify-between gap-5" style="background: var(--accent)">
+              <div class="space-y-2.5">
+                <span class="inline-block px-3 py-1 rounded-full bg-white/20 text-xs font-bold">✨ LifeOS v1.1 · Điện thoại & Máy tính</span>
+                <h1 class="text-xl sm:text-2xl font-extrabold leading-snug">Không gian theo dõi cuộc sống, học tập & lớp gia sư</h1>
+                <p class="text-xs opacity-90 leading-relaxed">
+                  Đồng bộ tự động giữa Điện thoại và Máy tính qua Google Sheets & Drive. Hỗ trợ cài ra màn hình chính như ứng dụng di động!
+                </p>
+              </div>
+              <div class="bg-white/15 p-4 rounded-2xl space-y-2">
+                <p class="text-xs font-bold">👀 Muốn xem thử giao diện & biểu đồ trước?</p>
+                <button onclick="loadDemoAccount()" class="w-full py-2.5 px-3 rounded-xl bg-white text-indigo-700 text-xs font-extrabold hover:bg-indigo-50">
+                  Vào Tài khoản Mẫu (Minh Anh) →
+                </button>
+              </div>
+            </div>
+
+            <div class="md:col-span-7 p-6 sm:p-7 space-y-5">
+              <div class="grid grid-cols-2 gap-1.5 alt p-1 text-xs font-bold">
+                <button onclick="state.authMode='login'; render()" class="py-2.5 rounded-xl ${!isReg ? 'btn-accent' : ''}">Đăng nhập</button>
+                <button onclick="state.authMode='register'; render()" class="py-2.5 rounded-xl ${isReg ? 'btn-accent' : ''}">Tạo tài khoản mới</button>
+              </div>
+
+              ${isReg ? `
+                <form onsubmit="handleRegisterSubmit(event)" class="space-y-3 text-base sm:text-xs">
+                  <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                    Tài khoản mới sẽ <strong>trống hoàn toàn</strong> và có sẵn <strong>1 Note hướng dẫn</strong> cho bạn bắt đầu.
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input id="regName" required placeholder="Tên hiển thị (VD: Thu Hà) *" class="px-3 py-2.5 alt border b-theme outline-none font-semibold" />
+                    <select id="regGender" class="px-3 py-2.5 alt border b-theme outline-none font-semibold">
+                      <option value="female">👩 Nữ</option>
+                      <option value="male">👨 Nam</option>
+                      <option value="other">✨ Khác</option>
+                    </select>
+                  </div>
+                  <input id="regUser" required placeholder="ID / Username duy nhất (VD: thuha2026) *" class="w-full px-3 py-2.5 alt border b-theme outline-none font-bold" />
+                  <input id="regPass" type="password" required placeholder="Mật khẩu (ít nhất 4 ký tự) *" class="w-full px-3 py-2.5 alt border b-theme outline-none" />
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="font-bold muted">Biểu tượng Avatar:</span>
+                    <select id="regEmoji" class="px-3 py-1.5 alt border b-theme outline-none text-base">
+                      <option>✨</option><option>🦊</option><option>🐱</option><option>🌸</option><option>🚀</option><option>🍀</option>
+                    </select>
+                  </div>
+                  <button type="submit" class="w-full py-3 btn-accent font-extrabold text-sm">Tạo tài khoản riêng & Bắt đầu ✨</button>
+                </form>
+              ` : `
+                <form onsubmit="handleLoginSubmit(event)" class="space-y-4 text-base sm:text-xs">
+                  <input id="logUser" required placeholder="ID / Username của bạn" class="w-full px-3.5 py-3 alt border b-theme outline-none font-bold" />
+                  <input id="logPass" type="password" required placeholder="Mật khẩu" class="w-full px-3.5 py-3 alt border b-theme outline-none" />
+                  <button type="submit" class="w-full py-3 btn-accent font-extrabold text-sm">Đăng nhập vào LifeOS</button>
+                </form>
+              `}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderAvatar(size = 42) {
+      const u = state.user;
+      if (u.avatarUrl) {
+        return `<img src="${esc(u.avatarUrl)}" style="width:${size}px;height:${size}px" class="rounded-2xl object-cover border b-theme shrink-0" />`;
+      }
+      return `<div style="width:${size}px;height:${size}px;background:var(--accent)" class="rounded-2xl flex items-center justify-center text-white text-xl shrink-0">${esc(u.avatarEmoji || '✨')}</div>`;
+    }
+
+    function renderMainLayout() {
+      const u = state.user;
+      const isAdmin = u.role === 'admin';
+      const nav = [
+        { id: 'dashboard', short: 'Tổng quan', icon: '🏠', label: '🏠 Tổng quan & Level' },
+        { id: 'habits', short: 'Thói quen', icon: '✅', label: '✅ Thói quen & Học tập' },
+        { id: 'mood', short: 'Cảm xúc', icon: '😊', label: '😊 Theo dõi cảm xúc' },
+        { id: 'analytics', short: 'Dữ liệu', icon: '📊', label: '📊 Theo dõi & Phân tích dữ liệu' },
+        { id: 'cornell', short: 'Cornell', icon: '📖', label: '📖 Cornell Note tự học' },
+        { id: 'classes', short: 'Lớp học', icon: '🎓', label: '🎓 Lớp học & Gia sư' },
+        { id: 'notes', short: 'Ghi chú', icon: '📝', label: '📝 Ghi chú & Hướng dẫn' },
+        { id: 'settings', short: 'Cài đặt', icon: '🎨', label: '🎨 Cài đặt, Giao diện & Góp ý' },
+      ];
+      if (isAdmin) nav.push({ id: 'admin', short: 'Admin', icon: '👑', label: '👑 Quản trị viên (Admin)' });
+
+      const bottomTabs = [
+        { id: 'dashboard', icon: '🏠', short: 'Tổng quan' },
+        { id: 'habits', icon: '✅', short: 'Thói quen' },
+        { id: 'mood', icon: '😊', short: 'Cảm xúc' },
+        { id: 'analytics', icon: '📊', short: 'Dữ liệu' },
+      ];
+
+      return `
+        ${renderCloudBanner()}
+        <div class="min-h-screen flex flex-col lg:flex-row">
+          <!-- Sidebar Desktop -->
+          <aside class="no-print hidden lg:flex lg:w-64 shrink-0 card rounded-none border-t-0 border-l-0 p-4 flex-col gap-3">
+            <div class="flex items-center gap-3 p-1">
+              ${renderAvatar(44)}
+              <div class="min-w-0">
+                <p class="font-extrabold text-sm truncate">${esc(u.name)}</p>
+                <p class="text-[11px] muted truncate">@${esc(u.username)} · 🔥${u.streak || 1} ngày</p>
+              </div>
+            </div>
+            <nav class="flex flex-col gap-1">
+              ${nav.map((n) => `
+                <button onclick="switchTab('${n.id}')" class="text-left px-3 py-2.5 rounded-xl text-xs font-bold transition ${state.tab === n.id ? 'btn-accent' : 'hover:opacity-80'}">
+                  ${n.label}
+                </button>
+              `).join('')}
+            </nav>
+            <div class="mt-auto pt-3 border-t b-theme">
+              <button onclick="logout()" class="w-full py-2 text-xs font-bold text-red-500 hover:bg-red-500/10 rounded-xl">🚪 Đăng xuất</button>
+            </div>
+          </aside>
+
+          <!-- Mobile Top Header -->
+          <header class="no-print lg:hidden sticky top-0 z-30 card rounded-none border-x-0 border-t-0 px-4 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${renderAvatar(34)}
+              <div class="min-w-0">
+                <p class="font-extrabold text-xs truncate">${nav.find((x) => x.id === state.tab)?.label || 'LifeOS'}</p>
+                <p class="text-[10px] muted truncate">@${esc(u.username)} · 🔥${u.streak || 1}d</p>
+              </div>
+            </div>
+            <button onclick="state.mobileDrawerOpen=true; render()" class="px-3 py-1.5 alt border b-theme text-xs font-extrabold">
+              ☰ Menu
+            </button>
+          </header>
+
+          <!-- Mobile Full Drawer -->
+          ${state.mobileDrawerOpen ? `
+            <div onclick="state.mobileDrawerOpen=false; render()" class="no-print fixed inset-0 z-50 bg-black/50 lg:hidden flex justify-end">
+              <div onclick="event.stopPropagation()" class="w-72 max-w-[82vw] h-full card rounded-none p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b b-theme pb-3">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    ${renderAvatar(38)}
+                    <div class="min-w-0">
+                      <p class="font-extrabold text-sm truncate">${esc(u.name)}</p>
+                      <p class="text-[11px] muted truncate">@${esc(u.username)}</p>
+                    </div>
+                  </div>
+                  <button onclick="state.mobileDrawerOpen=false; render()" class="p-1.5 alt text-xs font-bold">✕</button>
+                </div>
+                <nav class="flex-1 overflow-y-auto space-y-1">
+                  ${nav.map((n) => `
+                    <button onclick="switchTab('${n.id}')" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold ${state.tab === n.id ? 'btn-accent' : ''}">
+                      ${n.label}
+                    </button>
+                  `).join('')}
+                </nav>
+                <button onclick="logout()" class="w-full py-2.5 text-xs font-bold text-red-500 alt">🚪 Đăng xuất</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- Main Content -->
+          <main class="flex-1 p-3.5 sm:p-6 pb-24 lg:pb-8 max-w-5xl w-full mx-auto space-y-5">
+            <div class="no-print hidden lg:flex items-center justify-between gap-2">
+              <h2 class="font-extrabold text-lg">${nav.find((x) => x.id === state.tab)?.label || 'LifeOS'}</h2>
+              <span class="text-xs muted">${fmtVN(todayStr())}</span>
+            </div>
+            ${renderActiveTab()}
+          </main>
+
+          <!-- Mobile Bottom Tab Bar (Dễ bấm bằng 1 ngón tay trên điện thoại) -->
+          <nav class="no-print lg:hidden fixed bottom-0 left-0 right-0 z-30 card rounded-none border-x-0 border-b-0 px-2 pt-1.5 safe-bottom grid grid-cols-5 gap-1 shadow-2xl">
+            ${bottomTabs.map((b) => `
+              <button onclick="switchTab('${b.id}')" class="py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${state.tab === b.id ? 'btn-accent' : 'muted'}">
+                <span class="text-base leading-none">${b.icon}</span>
+                <span>${b.short}</span>
+              </button>
+            `).join('')}
+            <button onclick="state.mobileDrawerOpen=true; render()" class="py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${!bottomTabs.some(x => x.id === state.tab) ? 'btn-accent' : 'muted'}">
+              <span class="text-base leading-none">📂</span>
+              <span>Thêm</span>
+            </button>
+          </nav>
+        </div>`;
+    }
+
+    function renderActiveTab() {
+      switch (state.tab) {
+        case 'dashboard': return renderDashboardTab();
+        case 'habits': return renderHabitsTab();
+        case 'mood': return renderMoodTab();
+        case 'analytics': return renderAnalyticsTab();
+        case 'cornell': return renderCornellTab();
+        case 'classes': return renderClassesTab();
+        case 'notes': return renderNotesTab();
+        case 'settings': return renderSettingsTab();
+        case 'admin': return renderAdminTab();
+        default: return renderDashboardTab();
+      }
+    }
+
+    // 1. TỔNG QUAN & LEVEL / MỞ KHÓA 7 NGÀY
+    function renderDashboardTab() {
+      const u = state.user;
+      const t = todayStr();
+      const habits = state.data.habits || [];
+      const doneCount = habits.filter((h) => (h.doneDates || []).includes(t)).length;
+      const streak = Number(u.streak) || 1;
+      const xp = streak * 25 + habits.reduce((s, h) => s + (h.doneDates || []).length * 10, 0) + (state.data.moodLogs || []).length * 10 + (state.data.cornellNotes || []).length * 20;
+      const level = Math.floor(xp / 100) + 1;
+      const visitorsUnlocked = streak >= 7 || u.role === 'admin';
+      const todaySch = (state.data.studySchedule || []).filter((s) => s.date === t);
+
+      return `
+        <div class="card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            ${renderAvatar(58)}
+            <div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h3 class="text-lg sm:text-xl font-extrabold">Xin chào, ${esc(u.name)}!</h3>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-600">⭐ Lv.${level} (${xp} XP)</span>
+                ${u.role === 'admin' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-amber-400">👑 ADMIN</span>' : ''}
+              </div>
+              <p class="text-xs muted mt-1">Chuỗi liên tục: <strong class="text-orange-500">🔥 ${streak}/7 ngày</strong> ${visitorsUnlocked ? '— Đã mở khóa xem ai ghé trang cá nhân!' : '— Dùng liên tục 7 ngày để mở khóa xem ai ghé trang cá nhân.'}</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+            <button onclick="switchTab('mood')" class="flex-1 sm:flex-none btn-accent px-4 py-2 text-xs font-bold">😊 Ghi cảm xúc</button>
+            <button onclick="switchTab('analytics')" class="flex-1 sm:flex-none px-3.5 py-2 text-xs font-bold alt border b-theme">📊 Xem dữ liệu</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div onclick="switchTab('habits')" class="card p-4 cursor-pointer"><p class="text-xs muted">Thói quen hôm nay</p><p class="text-2xl font-extrabold accent-text mt-1">${doneCount}/${habits.length}</p></div>
+          <div onclick="switchTab('mood')" class="card p-4 cursor-pointer"><p class="text-xs muted">Nhật ký cảm xúc</p><p class="text-2xl font-extrabold text-amber-500 mt-1">${(state.data.moodLogs || []).length}</p></div>
+          <div onclick="switchTab('cornell')" class="card p-4 cursor-pointer"><p class="text-xs muted">Cornell Note</p><p class="text-2xl font-extrabold text-emerald-500 mt-1">${(state.data.cornellNotes || []).length}</p></div>
+          <div onclick="switchTab('classes')" class="card p-4 cursor-pointer"><p class="text-xs muted">Lớp học tham gia</p><p class="text-2xl font-extrabold text-indigo-500 mt-1">${state.classes.length}</p></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="card p-4 sm:p-5 space-y-3">
+            <h4 class="font-extrabold text-sm">⏰ Lịch học hôm nay (${fmtVN(t)})</h4>
+            <form onsubmit="addTodaySchedule(event)" class="flex gap-1.5 text-base sm:text-xs">
+              <input id="schTime" placeholder="19:30" class="w-24 px-2.5 py-2 alt border b-theme outline-none" />
+              <input id="schSubj" required placeholder="Môn học / nội dung..." class="flex-1 min-w-0 px-2.5 py-2 alt border b-theme outline-none" />
+              <button class="btn-accent px-3.5 py-2 font-bold">+</button>
+            </form>
+            ${todaySch.length === 0 ? '<p class="text-xs muted py-3 text-center">Chưa có lịch học hôm nay.</p>' : todaySch.map((s) => `
+              <div class="p-3 alt flex items-center justify-between gap-2 text-xs">
+                <span class="${s.done ? 'line-through opacity-60' : ''} font-bold">${esc(s.time)} · ${esc(s.subject)}</span>
+                <button onclick="toggleSchedule('${s.id}')" class="px-2.5 py-1 rounded-lg font-bold shrink-0 ${s.done ? 'bg-emerald-500 text-white' : 'card border b-theme'}">${s.done ? '✓ Xong' : 'Đánh dấu'}</button>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="card p-4 sm:p-5 space-y-3">
+            <h4 class="font-extrabold text-sm">👀 Ai đã vào trang cá nhân của bạn?</h4>
+            ${!visitorsUnlocked ? `
+              <div class="p-5 alt text-center space-y-1 text-xs">
+                <p class="text-2xl">🔒</p>
+                <p class="font-bold">Đang khóa (${streak}/7 ngày liên tục)</p>
+                <p class="muted">Quay lại sử dụng LifeOS mỗi ngày đủ 7 ngày để tự động mở khóa tính năng này!</p>
+              </div>
+            ` : state.visitors.length === 0 ? '<p class="text-xs muted py-4 text-center">Đã mở khóa! Hiện chưa có lượt ghé thăm mới.</p>' : state.visitors.map((v) => `
+              <div class="p-3 alt flex items-center justify-between text-xs">
+                <div><p class="font-bold">${esc(v.name)} <span class="muted font-normal">@${esc(v.username)}</span></p><p class="text-[11px] muted">Xem: ${esc(v.section)}</p></div>
+                <span class="text-[10px] accent-text font-bold">${esc(v.viewedAt)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>`;
+    }
+
+    // 2. THÓI QUEN (ĐÃ LÀM / CHƯA LÀM + BẢNG TUẦN) & POMODORO
+    function renderHabitsTab() {
+      const t = todayStr();
+      const week = getWeekDates();
+      const habits = state.data.habits || [];
+      const todayMins = (state.data.studySessions || []).filter((s) => s.date === t).reduce((sum, x) => sum + (Number(x.minutes) || 0), 0);
+
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 card p-4 sm:p-5 space-y-4">
+            <h3 class="font-extrabold text-sm">Thói quen hôm nay (${fmtVN(t)})</h3>
+            <form onsubmit="addHabit(event)" class="flex flex-wrap gap-2 text-base sm:text-xs">
+              <select id="newHabitIcon" class="px-2.5 py-2 alt border b-theme text-base outline-none">
+                ${HABIT_ICONS.map((ic) => `<option>${ic}</option>`).join('')}
+              </select>
+              <input id="newHabitTitle" required placeholder="Tên thói quen mới..." class="flex-1 min-w-[150px] px-3 py-2 alt border b-theme outline-none" />
+              <button class="btn-accent px-4 py-2 font-bold">+ Thêm</button>
+            </form>
+
+            ${habits.length === 0 ? '<p class="text-xs muted text-center py-6">Chưa có thói quen nào. Thêm thói quen đầu tiên ở trên nhé!</p>' : `
+              <div class="space-y-2">
+                ${habits.map((h) => {
+                  const done = (h.doneDates || []).includes(t);
+                  return `
+                    <div class="p-3 alt flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span class="font-bold">${esc(h.icon)} ${esc(h.title)}</span>
+                      <div class="flex items-center gap-1.5">
+                        <button onclick="setHabitDone('${h.id}','${t}',true)" class="px-2.5 py-1.5 rounded-lg font-bold ${done ? 'bg-emerald-500 text-white' : 'card border b-theme opacity-70'}">✓ Đã làm</button>
+                        <button onclick="setHabitDone('${h.id}','${t}',false)" class="px-2.5 py-1.5 rounded-lg font-bold ${!done ? 'bg-amber-500 text-white' : 'card border b-theme opacity-70'}">○ Chưa làm</button>
+                        <button onclick="deleteHabit('${h.id}')" class="px-2 py-1 text-red-500">✕</button>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>`}
+          </div>
+
+          <div class="lg:col-span-5 card p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-center">
+            <h3 class="font-extrabold text-sm">⏱️ Đồng hồ học tập Pomodoro</h3>
+            <p class="text-[11px] muted">Hôm nay đã tích lũy: <strong class="accent-text">${todayMins} phút</strong></p>
+            <p id="pomoDisplay" class="text-4xl font-extrabold accent-text">${String(Math.floor(state.pomoSec / 60)).padStart(2, '0')}:${String(state.pomoSec % 60).padStart(2, '0')}</p>
+            <div class="flex flex-wrap justify-center gap-2 text-xs font-bold">
+              <button onclick="state.pomoRunning=!state.pomoRunning; render()" class="btn-accent px-4 py-2">${state.pomoRunning ? 'Tạm dừng' : 'Bắt đầu 25p'}</button>
+              <button onclick="state.pomoRunning=false; state.pomoSec=25*60; render()" class="px-3 py-2 alt border b-theme">Đặt lại</button>
+              <button onclick="quickAddStudy30()" class="px-3 py-2 alt border b-theme">+30p học nhanh</button>
+            </div>
+          </div>
+        </div>
+
+        ${habits.length > 0 ? `
+          <div class="card p-4 sm:p-5 overflow-x-auto">
+            <h4 class="font-extrabold text-sm mb-3">Bảng theo dõi thói quen tuần này (T2 → CN)</h4>
+            <table class="w-full text-xs min-w-[420px]">
+              <thead>
+                <tr class="muted border-b b-theme">
+                  <th class="py-2 text-left">Thói quen</th>
+                  ${week.map((d) => `<th class="py-2 text-center">${d.label}<div class="text-[10px] font-normal">${d.short}</div></th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${habits.map((h) => `
+                  <tr class="border-b b-theme">
+                    <td class="py-2.5 font-bold">${esc(h.icon)} ${esc(h.title)}</td>
+                    ${week.map((d) => {
+                      const ok = (h.doneDates || []).includes(d.iso);
+                      return `<td class="py-2 text-center"><button onclick="setHabitDone('${h.id}','${d.iso}',${!ok})" class="w-7 h-7 rounded-lg font-extrabold ${ok ? 'btn-accent' : 'alt'}">${ok ? '✓' : '·'}</button></td>`;
+                    }).join('')}
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : ''}`;
+    }
+
+    // 3. THEO DÕI CẢM XÚC HẰNG NGÀY (5 NHÓM CẢM XÚC)
+    function renderMoodTab() {
+      const logs = state.data.moodLogs || [];
+      return `
+        <form onsubmit="saveMood(event)" class="card p-4 sm:p-5 space-y-4 text-base sm:text-xs">
+          <div>
+            <h3 class="font-extrabold text-base">Ghi nhận cảm xúc hằng ngày (Chọn nhiều cảm xúc)</h3>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            ${MOOD_GROUPS.map((g) => `
+              <div class="p-3 alt space-y-2 text-xs">
+                <p class="font-extrabold" style="color:${g.color}">${g.label}</p>
+                <div class="flex flex-wrap gap-1.5">
+                  ${g.items.map((em) => {
+                    const active = state.selectedEmotions.includes(em);
+                    return `<button type="button" onclick="toggleArr('selectedEmotions','${em}')" style="${active ? `background:${g.color};color:#fff` : ''}" class="px-2.5 py-1 rounded-full card border b-theme font-semibold">${em}</button>`;
+                  }).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label class="space-y-1">
+              <span class="font-bold muted text-xs">Ngày & giờ ghi</span>
+              <input id="moodDT" type="datetime-local" value="${todayStr()}T${String(new Date().getHours()).padStart(2,'0')}:${String(new Date().getMinutes()).padStart(2,'0')}" class="w-full px-3 py-2 alt border b-theme outline-none" />
+            </label>
+            <div class="space-y-1">
+              <span class="font-bold muted text-xs block">Cường độ (1 – 5)</span>
+              <div class="grid grid-cols-5 gap-1 text-xs">
+                ${[1, 2, 3, 4, 5].map((lv) => `<button type="button" onclick="state.moodIntensity=${lv}; render()" class="py-2.5 rounded-xl font-extrabold ${state.moodIntensity === lv ? 'btn-accent' : 'alt'}">${lv}</button>`).join('')}
+              </div>
+            </div>
+            <label class="space-y-1">
+              <span class="font-bold muted text-xs">Bối cảnh / Tác nhân</span>
+              <input id="moodCtx" placeholder="Sự việc vừa xảy ra..." class="w-full px-3 py-2 alt border b-theme outline-none" />
+            </label>
+          </div>
+
+          <div class="space-y-1.5 text-xs">
+            <span class="font-bold muted block">Cảm giác cơ thể (tùy chọn)</span>
+            <div class="flex flex-wrap gap-1.5">
+              ${BODY_CHIPS.map((b) => `<button type="button" onclick="toggleArr('selectedBody','${b}')" class="px-2.5 py-1 rounded-full font-semibold ${state.selectedBody.includes(b) ? 'btn-accent' : 'alt'}">${b}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="moodNote" placeholder="Ghi chú thêm (tùy chọn)..." class="flex-1 px-3 py-2.5 alt border b-theme outline-none" />
+            <button type="submit" class="btn-accent px-5 py-2.5 font-bold text-xs">Lưu nhật ký cảm xúc</button>
+          </div>
+        </form>
+
+        <div class="card p-4 sm:p-5 space-y-2.5">
+          <h4 class="font-extrabold text-sm">Lịch sử cảm xúc (${logs.length})</h4>
+          ${logs.length === 0 ? '<p class="text-xs muted text-center py-4">Chưa có bản ghi cảm xúc nào.</p>' : logs.map((m) => `
+            <div class="p-3.5 alt text-xs space-y-1">
+              <div class="flex flex-wrap justify-between gap-2">
+                <div class="flex flex-wrap gap-1">${(m.emotions || []).map((e) => `<span class="px-2 py-0.5 rounded-full btn-accent font-bold">${esc(e)}</span>`).join('')}</div>
+                <span class="muted">Cường độ ${m.intensity}/5 · ${esc(m.dateTime)}</span>
+              </div>
+              ${m.context ? `<p><strong>Bối cảnh:</strong> ${esc(m.context)}</p>` : ''}
+              ${(m.body || []).length ? `<p class="muted"><strong>Cơ thể:</strong> ${esc(m.body.join(', '))}</p>` : ''}
+              ${m.note ? `<p class="italic muted">“${esc(m.note)}”</p>` : ''}
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    // 4. THEO DÕI & PHÂN TÍCH DỮ LIỆU TRỰC QUAN (BIỂU ĐỒ TUẦN, CẢM XÚC, HỌC PHÍ)
+    function renderAnalyticsTab() {
+      const week = getWeekDates();
+      const habits = state.data.habits || [];
+      const moodLogs = state.data.moodLogs || [];
+      const sessions = state.data.studySessions || [];
+
+      const dailyHabitPct = week.map((d) => {
+        if (!habits.length) return 0;
+        const done = habits.filter((h) => (h.doneDates || []).includes(d.iso)).length;
+        return Math.round((done / habits.length) * 100);
+      });
+      const avgHabitPct = Math.round(dailyHabitPct.reduce((a, b) => a + b, 0) / 7);
+      const totalStudyMins = sessions.reduce((s, x) => s + (Number(x.minutes) || 0), 0);
+
+      // Thống kê phân bổ 5 nhóm cảm xúc
+      const moodStats = MOOD_GROUPS.map((g) => {
+        let count = 0;
+        moodLogs.forEach((log) => {
+          (log.emotions || []).forEach((em) => {
+            if (g.items.includes(em)) count++;
+          });
+        });
+        return { ...g, count };
+      });
+      const totalEmotionTags = Math.max(1, moodStats.reduce((s, x) => s + x.count, 0));
+
+      // Tổng hợp lớp học & học phí
+      let totalPresentSessions = 0;
+      let totalTuitionVND = 0;
+      state.classes.forEach((c) => {
+        const present = (c.attendanceLogs || []).filter((l) => l.status === 'present').length;
+        totalPresentSessions += present;
+        totalTuitionVND += present * (Number(c.feePerSession) || 0);
+      });
+
+      return `
+        <div class="card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="font-extrabold text-base">📊 Trung tâm Theo dõi & Phân tích Dữ liệu</h3>
+            <p class="text-xs muted">Tổng hợp tự động từ thói quen, cảm xúc, giờ tự học và lớp học gia sư của bạn.</p>
+          </div>
+          <button onclick="window.print()" class="no-print btn-accent px-4 py-2 text-xs font-bold">🖨️ Xuất báo cáo / In PDF</button>
+        </div>
+
+        <!-- 4 Chỉ số tổng hợp -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div class="card p-4">
+            <p class="text-[11px] muted font-bold">Tỷ lệ thói quen tuần này</p>
+            <p class="text-2xl font-extrabold accent-text mt-1">${avgHabitPct}%</p>
+          </div>
+          <div class="card p-4">
+            <p class="text-[11px] muted font-bold">Tổng thời gian tự học</p>
+            <p class="text-2xl font-extrabold text-emerald-500 mt-1">${totalStudyMins} phút</p>
+          </div>
+          <div class="card p-4">
+            <p class="text-[11px] muted font-bold">Tổng buổi lớp học/gia sư</p>
+            <p class="text-2xl font-extrabold text-indigo-500 mt-1">${totalPresentSessions} buổi</p>
+          </div>
+          <div class="card p-4">
+            <p class="text-[11px] muted font-bold">Tổng học phí ghi nhận</p>
+            <p class="text-xl sm:text-2xl font-extrabold text-rose-500 mt-1">${fmtVND(totalTuitionVND)}</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Biểu đồ cột thói quen 7 ngày -->
+          <div class="lg:col-span-7 card p-4 sm:p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h4 class="font-extrabold text-sm">Biểu đồ hoàn thành thói quen tuần này (T2 → CN)</h4>
+              <span class="text-xs font-bold accent-text">TB: ${avgHabitPct}%</span>
+            </div>
+            <div class="grid grid-cols-7 gap-2 h-44 items-end pt-4 px-1">
+              ${week.map((d, idx) => {
+                const pct = dailyHabitPct[idx];
+                const barH = Math.max(8, Math.round((pct / 100) * 120));
+                return `
+                  <div class="flex flex-col items-center gap-1.5">
+                    <span class="text-[10px] font-extrabold muted">${pct}%</span>
+                    <div style="height:${barH}px; background:var(--accent)" class="w-6 sm:w-8 rounded-t-xl transition-all"></div>
+                    <span class="text-xs font-extrabold">${d.label}</span>
+                    <span class="text-[9px] muted">${d.short}</span>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Phân bổ 5 nhóm cảm xúc -->
+          <div class="lg:col-span-5 card p-4 sm:p-5 space-y-3">
+            <h4 class="font-extrabold text-sm">Phân bổ 5 nhóm cảm xúc (${moodLogs.length} lần ghi)</h4>
+            <div class="space-y-2.5 text-xs">
+              ${moodStats.map((g) => {
+                const pct = moodLogs.length ? Math.round((g.count / totalEmotionTags) * 100) : 0;
+                return `
+                  <div class="space-y-1">
+                    <div class="flex justify-between font-bold">
+                      <span>${g.label}</span>
+                      <span>${g.count} (${pct}%)</span>
+                    </div>
+                    <div class="w-full h-2.5 rounded-full alt overflow-hidden">
+                      <div style="width:${pct}%; background:${g.color}" class="h-full rounded-full"></div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Bảng chi tiết từng lớp học & học phí -->
+        <div class="card p-4 sm:p-5 space-y-3 overflow-x-auto">
+          <h4 class="font-extrabold text-sm">Bảng tổng hợp dữ liệu Lớp học & Gia sư (${state.classes.length} lớp)</h4>
+          ${state.classes.length === 0 ? '<p class="text-xs muted text-center py-4">Chưa có lớp học nào được tạo hoặc tham gia.</p>' : `
+            <table class="w-full text-xs min-w-[460px]">
+              <thead>
+                <tr class="muted border-b b-theme text-left">
+                  <th class="py-2">Tên lớp</th>
+                  <th class="py-2">Mã lớp</th>
+                  <th class="py-2 text-center">Số buổi có học</th>
+                  <th class="py-2 text-right">Đơn giá/buổi</th>
+                  <th class="py-2 text-right">Tổng học phí</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${state.classes.map((c) => {
+                  const sessionsCount = (c.attendanceLogs || []).filter((l) => l.status === 'present').length;
+                  const money = sessionsCount * (Number(c.feePerSession) || 0);
+                  return `
+                    <tr class="border-b b-theme">
+                      <td class="py-2.5 font-bold">${esc(c.name)}</td>
+                      <td class="py-2.5 accent-text font-bold">#${esc(c.code)}</td>
+                      <td class="py-2.5 text-center font-extrabold text-emerald-600">${sessionsCount} buổi</td>
+                      <td class="py-2.5 text-right muted">${fmtVND(c.feePerSession)}</td>
+                      <td class="py-2.5 text-right font-extrabold text-rose-500">${fmtVND(money)}</td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>`}
+        </div>`;
+    }
+
+    // 5. CORNELL NOTE TỰ HỌC (ĐỔI FONT, MÀU & IN A4)
+    function renderCornellTab() {
+      const list = state.data.cornellNotes || [];
+      const active = list.find((x) => x.id === state.activeCornellId) || list[0] || null;
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="no-print lg:col-span-3 space-y-2.5">
+            <button onclick="createCornell()" class="btn-accent w-full py-2.5 text-xs font-bold">+ Tạo Cornell Note mới</button>
+            <div class="flex lg:flex-col gap-2 overflow-x-auto pb-1">
+              ${list.map((n) => `
+                <div onclick="state.activeCornellId='${n.id}'; render()" class="card p-3 cursor-pointer text-xs min-w-[170px] ${active?.id === n.id ? 'ring-2 ring-indigo-500' : ''}">
+                  <p class="font-extrabold truncate">${esc(n.title)}</p>
+                  <p class="text-[11px] muted">${esc(n.subject)} · ${fmtVN(n.date)}</p>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="lg:col-span-9 space-y-3">
+            ${!active ? '<div class="card p-8 text-center text-xs muted">Chưa có trang Cornell Note nào. Nhấn nút tạo mới để bắt đầu!</div>' : `
+              <div class="no-print card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex flex-wrap items-center gap-2">
+                  <select onchange="updateCornell('font', this.value)" class="px-2.5 py-1.5 alt border b-theme font-bold">
+                    <option value="system-ui, sans-serif" ${active.font.includes('sans') ? 'selected' : ''}>Font Hiện đại</option>
+                    <option value="Georgia, serif" ${active.font.includes('serif') && !active.font.includes('sans') ? 'selected' : ''}>Font Sách (Serif)</option>
+                    <option value="monospace" ${active.font.includes('mono') ? 'selected' : ''}>Font Lập trình</option>
+                  </select>
+                  <label class="flex items-center gap-1 alt px-2 py-1 border b-theme">Màu chữ: <input type="color" value="${esc(active.color || '#1e293b')}" onchange="updateCornell('color', this.value)" /></label>
+                </div>
+                <div class="flex gap-2">
+                  <button onclick="saveCornellCurrent()" class="btn-accent px-3.5 py-1.5 font-bold">💾 Lưu lên Google</button>
+                  <button onclick="window.print()" class="px-3.5 py-1.5 alt border b-theme font-bold">🖨️ In / PDF A4</button>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-2xl border-2 border-indigo-500 p-4 sm:p-6 space-y-4" style="font-family:${esc(active.font)};color:${esc(active.color)}">
+                <div class="border-b-2 border-indigo-500 pb-2 flex flex-wrap gap-2">
+                  <input id="cnTitle" value="${esc(active.title)}" class="flex-1 min-w-[180px] text-base sm:text-lg font-extrabold bg-transparent outline-none" />
+                  <input id="cnSubj" value="${esc(active.subject)}" class="w-32 text-xs font-bold text-center bg-slate-100 rounded-full px-2 py-1 outline-none" />
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-12 border-2 border-indigo-500 rounded-xl overflow-hidden">
+                  <div class="md:col-span-4 bg-slate-50 p-3 border-b-2 md:border-b-0 md:border-r-2 border-indigo-500">
+                    <p class="text-[10px] font-extrabold uppercase opacity-60 mb-1">Từ khóa / Câu hỏi (Cues)</p>
+                    <textarea id="cnCues" rows="7" class="w-full text-base sm:text-xs bg-transparent outline-none">${esc(active.cues)}</textarea>
+                  </div>
+                  <div class="md:col-span-8 p-3">
+                    <p class="text-[10px] font-extrabold uppercase opacity-60 mb-1">Ghi chép chính (Notes)</p>
+                    <textarea id="cnNotes" rows="8" class="w-full text-base sm:text-xs bg-transparent outline-none">${esc(active.notes)}</textarea>
+                  </div>
+                </div>
+                <div class="border-2 border-indigo-500 rounded-xl bg-amber-50/70 p-3">
+                  <p class="text-[10px] font-extrabold uppercase opacity-60 mb-1">Tóm tắt cuối trang (Summary)</p>
+                  <textarea id="cnSum" rows="3" class="w-full text-base sm:text-xs bg-transparent outline-none">${esc(active.summary)}</textarea>
+                </div>
+              </div>`}
+          </div>
+        </div>`;
+    }
+
+    // 6. LỚP HỌC, GIA SƯ, ĐIỂM DANH MINH CHỨNG & TÍNH HỌC PHÍ
+    function renderClassesTab() {
+      const cls = state.classes.find((c) => c.classId === state.selectedClassId) || state.classes[0] || null;
+      const presentLogs = cls ? (cls.attendanceLogs || []).filter((l) => l.status === 'present') : [];
+      const totalMoney = cls ? presentLogs.length * (Number(cls.feePerSession) || 0) : 0;
+
+      return `
+        <div class="card p-4 flex flex-wrap items-center justify-between gap-3 text-base sm:text-xs">
+          <form onsubmit="joinClassSubmit(event)" class="flex gap-1.5 w-full sm:w-auto">
+            <input id="joinClsCode" required placeholder="Nhập mã lớp (6 ký tự)..." class="flex-1 sm:w-44 px-3 py-2 alt border b-theme font-bold uppercase outline-none" />
+            <button class="px-3.5 py-2 alt border b-theme font-bold text-xs shrink-0">Vào lớp</button>
+          </form>
+          <button onclick="document.getElementById('newClassForm').classList.toggle('hidden')" class="w-full sm:w-auto btn-accent px-4 py-2.5 text-xs font-bold">+ Tạo lớp gia sư / lớp học mới</button>
+        </div>
+
+        <form id="newClassForm" onsubmit="createClassSubmit(event)" class="hidden card p-4 sm:p-5 space-y-3 text-base sm:text-xs">
+          <h4 class="font-extrabold text-sm">Tạo lớp học mới (Tự sinh mã mời 6 ký tự)</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="cName" required placeholder="Tên lớp *" class="px-3 py-2 alt border b-theme outline-none" />
+            <input id="cSubj" placeholder="Môn học (Toán, Anh...)" class="px-3 py-2 alt border b-theme outline-none" />
+            <input id="cSch" placeholder="Lịch học (T3-T5 · 19:30)" class="px-3 py-2 alt border b-theme outline-none" />
+            <input id="cFee" type="number" value="200000" placeholder="Học phí/buổi (VNĐ)" class="px-3 py-2 alt border b-theme font-bold outline-none" />
+          </div>
+          <button class="btn-accent px-5 py-2.5 text-xs font-bold">Tạo lớp ngay</button>
+        </form>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-4 flex lg:flex-col gap-2 overflow-x-auto pb-1">
+            ${state.classes.length === 0 ? '<div class="card p-5 text-xs muted text-center w-full">Bạn chưa tạo hoặc tham gia lớp nào.</div>' : state.classes.map((c) => `
+              <div onclick="state.selectedClassId='${c.classId}'; render()" class="card p-3.5 cursor-pointer text-xs space-y-1 min-w-[210px] ${cls?.classId === c.classId ? 'ring-2 ring-indigo-500' : ''}">
+                <div class="flex justify-between font-extrabold gap-2"><span class="truncate">${esc(c.name)}</span><span class="accent-text shrink-0">#${esc(c.code)}</span></div>
+                <p class="muted truncate">${esc(c.subject)} · ${fmtVND(c.feePerSession)}/buổi</p>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="lg:col-span-8 space-y-4">
+            ${!cls ? '' : `
+              <div class="card p-4 sm:p-5 space-y-3">
+                <div>
+                  <h3 class="font-extrabold text-base">${esc(cls.name)} <span class="px-2 py-0.5 rounded-full alt text-xs accent-text">Mã: ${esc(cls.code)}</span></h3>
+                  <p class="text-xs muted">GV/Gia sư: ${esc(cls.teacherName)} · ${esc(cls.schedule)}</p>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div class="p-2.5 alt"><p class="muted text-[11px]">Học phí/buổi</p><p class="font-extrabold accent-text">${fmtVND(cls.feePerSession)}</p></div>
+                  <div class="p-2.5 alt"><p class="muted text-[11px]">Tổng buổi học</p><p class="font-extrabold text-emerald-600">${presentLogs.length} buổi</p></div>
+                  <div class="p-2.5 alt"><p class="muted text-[11px]">Tổng tiền</p><p class="font-extrabold text-rose-500">${fmtVND(totalMoney)}</p></div>
+                </div>
+              </div>
+
+              <form onsubmit="addAttendanceSubmit(event, '${cls.classId}')" class="card p-4 sm:p-5 space-y-3 text-base sm:text-xs">
+                <h4 class="font-extrabold text-sm">Điểm danh buổi học & Nộp ảnh minh chứng</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input id="attStu" required value="${esc(state.user.name)}" placeholder="Tên học sinh *" class="px-3 py-2 alt border b-theme outline-none font-bold" />
+                  <input id="attDate" type="date" value="${todayStr()}" class="px-3 py-2 alt border b-theme outline-none" />
+                  <select id="attStatus" class="px-3 py-2 alt border b-theme font-bold outline-none">
+                    <option value="present">✅ Có đi học</option>
+                    <option value="excused">📝 Nghỉ có phép</option>
+                    <option value="absent">❌ Vắng không phép</option>
+                  </select>
+                </div>
+                <input id="attNote" placeholder="Ghi chú nội dung buổi học / bài tập đã làm..." class="w-full px-3 py-2 alt border b-theme outline-none" />
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <label class="px-3 py-2 alt border b-theme font-bold cursor-pointer">
+                    📷 Chụp / Tải ảnh minh chứng
+                    <input type="file" accept="image/*" onchange="pickProofImage(event)" class="hidden" />
+                  </label>
+                  ${state.attImagePreview ? `<img src="${state.attImagePreview}" class="w-10 h-10 rounded-lg object-cover border b-theme" />` : ''}
+                  <button class="btn-accent px-4 py-2 font-bold">Lưu điểm danh</button>
+                </div>
+              </form>
+
+              <div class="card p-4 sm:p-5 space-y-2 text-xs">
+                <h4 class="font-extrabold text-sm">Lịch sử buổi học (${(cls.attendanceLogs || []).length})</h4>
+                ${(cls.attendanceLogs || []).map((l) => `
+                  <div class="p-3 alt flex items-start justify-between gap-3">
+                    <div>
+                      <p class="font-bold">${esc(l.studentName)} · ${l.status === 'present' ? '✅ Có học' : l.status === 'excused' ? '📝 Có phép' : '❌ Vắng'} <span class="muted font-normal">(${fmtVN(l.date)})</span></p>
+                      ${l.proofNote ? `<p class="muted mt-0.5">${esc(l.proofNote)}</p>` : ''}
+                    </div>
+                    ${l.proofImageUrl ? `<a href="${esc(l.proofImageUrl)}" target="_blank"><img src="${esc(l.proofImageUrl)}" class="w-12 h-12 rounded-xl object-cover border b-theme shrink-0" /></a>` : ''}
+                  </div>
+                `).join('')}
+              </div>`}
+          </div>
+        </div>`;
+    }
+
+    // 7. GHI CHÚ & LƯU TRỮ
+    function renderNotesTab() {
+      const notes = state.data.notes || [];
+      return `
+        <form onsubmit="addNoteSubmit(event)" class="card p-4 sm:p-5 space-y-2.5 text-base sm:text-xs">
+          <div class="flex flex-wrap gap-2">
+            <input id="noteTitle" required placeholder="Tiêu đề ghi chú..." class="flex-1 min-w-[180px] px-3 py-2 alt border b-theme font-bold outline-none" />
+            <input id="noteTag" value="Nhật ký" placeholder="Nhãn" class="w-28 px-3 py-2 alt border b-theme outline-none" />
+          </div>
+          <textarea id="noteContent" required rows="3" placeholder="Viết nội dung lưu trữ..." class="w-full p-3 alt border b-theme outline-none"></textarea>
+          <button class="btn-accent px-5 py-2 text-xs font-bold">Lưu ghi chú</button>
+        </form>
+        <div class="space-y-3">
+          ${notes.map((n) => `
+            <div class="card p-4 text-xs space-y-1.5">
+              <div class="flex flex-wrap justify-between items-center gap-1">
+                <h4 class="font-extrabold text-sm">${esc(n.title)}</h4>
+                <span class="muted">${fmtVN(n.date)} · #${esc(n.tag)}</span>
+              </div>
+              <p class="muted whitespace-pre-line leading-relaxed">${esc(n.content)}</p>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    // 8. CÀI ĐẶT GIAO DIỆN, AVATAR & THU THẬP Ý KIẾN NGƯỜI DÙNG
+    function renderSettingsTab() {
+      const colors = ['#6366f1', '#ec4899', '#10b981', '#f59e0b', '#0ea5e9', '#8b5cf6'];
+      return `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+          <div class="card p-4 sm:p-5 space-y-4">
+            <h3 class="font-extrabold text-sm">🎨 Tự thiết kế màu sắc & Đổi Avatar</h3>
+            <div class="flex items-center gap-3">
+              ${renderAvatar(56)}
+              <label class="btn-accent px-3.5 py-2.5 font-bold cursor-pointer">
+                📷 Đổi ảnh Avatar (Lưu Drive)
+                <input type="file" accept="image/*" onchange="uploadAvatarFile(event)" class="hidden" />
+              </label>
+            </div>
+            <div class="space-y-1.5">
+              <p class="font-bold muted">Màu chủ đạo</p>
+              <div class="flex flex-wrap gap-2">
+                ${colors.map((c) => `<button onclick="setThemeColor('${c}')" style="background:${c}" class="w-8 h-8 rounded-full"></button>`).join('')}
+                <input type="color" value="${esc(state.data.theme?.accent || '#6366f1')}" onchange="setThemeColor(this.value)" class="w-8 h-8" />
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 font-bold">
+              <button onclick="setThemeMode('light')" class="py-2.5 alt ${state.data.theme?.mode === 'light' ? 'btn-accent' : ''}">☀️ Sáng</button>
+              <button onclick="setThemeMode('warm')" class="py-2.5 alt ${state.data.theme?.mode === 'warm' ? 'btn-accent' : ''}">📜 Kem ấm</button>
+              <button onclick="setThemeMode('dark')" class="py-2.5 alt ${state.data.theme?.mode === 'dark' ? 'btn-accent' : ''}">🌙 Tối</button>
+            </div>
+            <div class="p-3 alt">
+              <p class="font-bold">📱 Cài lên Màn hình chính Điện thoại:</p>
+              <p class="muted mt-0.5 leading-relaxed">Mở web bằng Safari (iPhone) hoặc Chrome (Android) → bấm nút <strong>Chia sẻ / Menu (⋮)</strong> → chọn <strong>"Thêm vào màn hình chính"</strong> để dùng như App di động!</p>
+            </div>
+            <div class="p-3 alt">
+              <p class="font-bold">🧸 Studio Chibi:</p>
+              <p class="muted mt-0.5">${state.config.chibiLockedForUsers ? '🔒 Hiện đang tạm khóa bởi Người tạo.' : '🔓 Đang mở cho người dùng.'}</p>
+            </div>
+          </div>
+
+          <form onsubmit="submitFeedbackForm(event)" class="card p-4 sm:p-5 space-y-3 text-base sm:text-xs">
+            <h3 class="font-extrabold text-sm">💬 Góp ý cải thiện & Đề xuất chức năng mới</h3>
+            <p class="muted text-xs">Ý kiến của bạn sẽ được lưu vào hộp thư gửi trực tiếp tới Người tạo.</p>
+            <select id="fbCat" class="w-full px-3 py-2 alt border b-theme font-bold outline-none">
+              <option value="feature">✨ Đề xuất thêm chức năng</option>
+              <option value="ui">🎨 Góp ý giao diện</option>
+              <option value="bug">🐛 Báo lỗi</option>
+            </select>
+            <input id="fbTitle" required placeholder="Tiêu đề góp ý..." class="w-full px-3 py-2 alt border b-theme outline-none" />
+            <textarea id="fbContent" required rows="3" placeholder="Mô tả chi tiết điều bạn muốn cải thiện..." class="w-full p-3 alt border b-theme outline-none"></textarea>
+            <button class="btn-accent px-5 py-2.5 text-xs font-bold">Gửi góp ý tới Người tạo</button>
+          </form>
+        </div>`;
+    }
+
+    // 9. BẢNG QUẢN TRỊ VIÊN (CHỈ NGƯỜI TẠO CÓ role = admin)
+    function renderAdminTab() {
+      const st = state.adminStats;
+      if (!st) return `<div class="card p-8 text-center text-xs"><button onclick="refreshAdminStats()" class="btn-accent px-4 py-2 font-bold">Tải thống kê Quản trị viên</button></div>`;
+      return `
+        <div class="card p-4 sm:p-5 border-2 border-slate-800 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-extrabold text-base">👑 Bảng Quản trị viên (Chỉ Người tạo)</h3>
+              <p class="muted">Kiểm soát số lượng người dùng, hộp thư góp ý & khóa tính năng (KHÔNG truy cập dữ liệu cá nhân).</p>
+            </div>
+            <button onclick="toggleChibiLockAdmin()" class="px-4 py-2 rounded-xl font-bold text-white ${state.config.chibiLockedForUsers ? 'bg-amber-500' : 'bg-emerald-500'}">
+              ${state.config.chibiLockedForUsers ? '🔒 Studio Chibi: Đang khóa (Chỉ Admin)' : '🔓 Studio Chibi: Đang mở'}
+            </button>
+          </div>
+          <div class="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+            <div class="p-3 alt"><p class="muted">Người dùng</p><p class="text-2xl font-extrabold accent-text">${st.totalUsers}</p></div>
+            <div class="p-3 alt"><p class="muted">Lớp học</p><p class="text-2xl font-extrabold text-emerald-500">${st.totalClasses}</p></div>
+            <div class="p-3 alt"><p class="muted">Góp ý</p><p class="text-2xl font-extrabold text-amber-500">${(st.feedbacks || []).length}</p></div>
+          </div>
+        </div>
+
+        <div class="card p-4 sm:p-5 space-y-2 text-xs overflow-x-auto">
+          <h4 class="font-extrabold text-sm">Danh sách tài khoản (Ẩn dữ liệu riêng tư)</h4>
+          <table class="w-full min-w-[380px]">
+            <thead><tr class="muted border-b b-theme text-left"><th class="py-2">ID duy nhất</th><th class="py-2">Tên</th><th class="py-2">Chuỗi</th><th class="py-2 text-right">Dữ liệu riêng</th></tr></thead>
+            <tbody>
+              ${(st.users || []).map((u) => `
+                <tr class="border-b b-theme"><td class="py-2 font-bold accent-text">@${esc(u.username)}</td><td class="py-2">${esc(u.name)}</td><td class="py-2">🔥 ${u.streak}d</td><td class="py-2 text-right muted">🔒 Bảo mật</td></tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card p-4 sm:p-5 space-y-2.5 text-xs">
+          <h4 class="font-extrabold text-sm">Hộp thư góp ý của người dùng</h4>
+          ${(st.feedbacks || []).map((fb) => `
+            <div class="p-3.5 alt space-y-1.5">
+              <div class="flex justify-between font-bold"><span>${esc(fb.title)} (@${esc(fb.authorUsername)})</span><span class="muted">${esc(fb.createdAt)}</span></div>
+              <p>${esc(fb.content)}</p>
+              <div class="flex gap-2">
+                <input id="rep_${fb.fbId}" value="${esc(fb.adminReply || '')}" placeholder="Viết phản hồi..." class="flex-1 px-2.5 py-1.5 card border b-theme outline-none text-base sm:text-xs" />
+                <button onclick="replyFeedbackAdmin('${fb.fbId}')" class="btn-accent px-3 py-1.5 font-bold">Lưu</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    // =========================================================================
+    // XỬ LÝ SỰ KIỆN
+    // =========================================================================
+    async function handleRegisterSubmit(e) {
+      e.preventDefault();
+      const res = await callAPI({
+        action: 'register',
+        name: document.getElementById('regName').value,
+        gender: document.getElementById('regGender').value,
+        username: document.getElementById('regUser').value,
+        password: document.getElementById('regPass').value,
+        avatarEmoji: document.getElementById('regEmoji').value,
+      });
+      if (!res.ok) return showToast('❌ ' + res.error);
+      state.isDemo = false;
+      state.user = res.user;
+      state.config = res.config || state.config;
+      state.data = createBlankUserData();
+      await persistModule('notes');
+      await persistModule('theme');
+      state.tab = 'dashboard';
+      applyTheme();
+      render();
+      showToast('🎉 Tạo tài khoản mới thành công! Đã tạo sẵn Note hướng dẫn cho bạn.');
+    }
+
+    async function handleLoginSubmit(e) {
+      e.preventDefault();
+      const res = await callAPI({
+        action: 'login',
+        username: document.getElementById('logUser').value,
+        password: document.getElementById('logPass').value,
+      });
+      if (!res.ok) return showToast('❌ ' + res.error);
+      state.isDemo = false;
+      state.user = res.user;
+      state.config = res.config || state.config;
+      const blank = createBlankUserData();
+      state.data = { ...blank, ...(res.modules || {}) };
+      if (!state.data.notes || state.data.notes.length === 0) state.data.notes = blank.notes;
+      state.activeCornellId = state.data.cornellNotes?.[0]?.id || null;
+      state.tab = 'dashboard';
+      applyTheme();
+      render();
+      refreshClasses();
+      if (state.user.streak >= 7 || state.user.role === 'admin') {
+        callAPI({ action: 'getVisitors', uid: state.user.uid }).then((vr) => {
+          if (vr.ok) { state.visitors = vr.visitors || []; render(); }
+        });
+      }
+      showToast(`Chào mừng trở lại, ${state.user.name}! ✨`);
+    }
+
+    function logout() {
+      state.user = null;
+      state.isDemo = false;
+      state.mobileDrawerOpen = false;
+      state.adminStats = null;
+      state.classes = [];
+      render();
+    }
+
+    function switchTab(id) {
+      state.tab = id;
+      state.mobileDrawerOpen = false;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (id === 'classes' || id === 'analytics') refreshClasses();
+      if (id === 'admin') refreshAdminStats();
+    }
+
+    function toggleArr(key, val) {
+      const idx = state[key].indexOf(val);
+      if (idx >= 0) state[key].splice(idx, 1);
+      else state[key].push(val);
+      render();
+    }
+
+    function addTodaySchedule(e) {
+      e.preventDefault();
+      const time = document.getElementById('schTime').value.trim() || 'Hôm nay';
+      const subject = document.getElementById('schSubj').value.trim();
+      state.data.studySchedule = [...(state.data.studySchedule || []), { id: 's_' + Date.now(), date: todayStr(), time, subject, done: false }];
+      render();
+      persistModule('studySchedule');
+    }
+
+    function toggleSchedule(id) {
+      state.data.studySchedule = (state.data.studySchedule || []).map((s) => s.id === id ? { ...s, done: !s.done } : s);
+      render();
+      persistModule('studySchedule');
+    }
+
+    function addHabit(e) {
+      e.preventDefault();
+      const icon = document.getElementById('newHabitIcon').value;
+      const title = document.getElementById('newHabitTitle').value.trim();
+      state.data.habits = [...(state.data.habits || []), { id: 'h_' + Date.now(), icon, title, doneDates: [] }];
+      render();
+      persistModule('habits');
+      showToast('Đã thêm thói quen mới!');
+    }
+
+    function setHabitDone(id, iso, done) {
+      state.data.habits = (state.data.habits || []).map((h) => {
+        if (h.id !== id) return h;
+        const set = new Set(h.doneDates || []);
+        if (done) set.add(iso); else set.delete(iso);
+        return { ...h, doneDates: [...set] };
+      });
+      render();
+      persistModule('habits');
+    }
+
+    function deleteHabit(id) {
+      state.data.habits = (state.data.habits || []).filter((h) => h.id !== id);
+      render();
+      persistModule('habits');
+    }
+
+    function quickAddStudy30() {
+      state.data.studySessions = [
+        { id: 'ss_' + Date.now(), date: todayStr(), subject: 'Tự học tập trung', minutes: 30 },
+        ...(state.data.studySessions || []),
+      ];
+      render();
+      persistModule('studySessions');
+      showToast('Đã cộng +30 phút học vào dữ liệu hôm nay!');
+    }
+
+    function saveMood(e) {
+      e.preventDefault();
+      if (!state.selectedEmotions.length) return showToast('Hãy chọn ít nhất 1 cảm xúc nhé!');
+      const entry = {
+        id: 'm_' + Date.now(),
+        dateTime: (document.getElementById('moodDT').value || todayStr()).replace('T', ' '),
+        emotions: [...state.selectedEmotions],
+        intensity: state.moodIntensity,
+        context: document.getElementById('moodCtx').value.trim(),
+        body: [...state.selectedBody],
+        note: document.getElementById('moodNote').value.trim(),
+      };
+      state.data.moodLogs = [entry, ...(state.data.moodLogs || [])];
+      state.selectedEmotions = [];
+      state.selectedBody = [];
+      render();
+      persistModule('moodLogs');
+      showToast('Đã lưu nhật ký cảm xúc!');
+    }
+
+    function createCornell() {
+      const item = {
+        id: 'cn_' + Date.now(), title: 'Chủ đề tự học mới', subject: 'Môn học', date: todayStr(),
+        font: 'system-ui, sans-serif', color: '#1e293b',
+        cues: '• Câu hỏi gợi nhớ?\n• Từ khóa chính?', notes: 'Ghi chép kiến thức tại đây...', summary: 'Tóm tắt ngắn gọn ý chính.',
+      };
+      state.data.cornellNotes = [item, ...(state.data.cornellNotes || [])];
+      state.activeCornellId = item.id;
+      render();
+      persistModule('cornellNotes');
+    }
+
+    function updateCornell(field, val) {
+      state.data.cornellNotes = (state.data.cornellNotes || []).map((n) => n.id === state.activeCornellId ? { ...n, [field]: val } : n);
+      render();
+    }
+
+    function saveCornellCurrent() {
+      state.data.cornellNotes = (state.data.cornellNotes || []).map((n) => n.id === state.activeCornellId ? {
+        ...n,
+        title: document.getElementById('cnTitle').value,
+        subject: document.getElementById('cnSubj').value,
+        cues: document.getElementById('cnCues').value,
+        notes: document.getElementById('cnNotes').value,
+        summary: document.getElementById('cnSum').value,
+      } : n);
+      render();
+      persistModule('cornellNotes');
+      showToast('Đã lưu Cornell Note lên Google Sheets!');
+    }
+
+    async function createClassSubmit(e) {
+      e.preventDefault();
+      if (state.isDemo) return showToast('Hãy tạo tài khoản thật để tạo lớp trên Google Sheets!');
+      const res = await callAPI({
+        action: 'createClass', teacherUid: state.user.uid, teacherName: state.user.name,
+        name: document.getElementById('cName').value.trim(),
+        subject: document.getElementById('cSubj').value.trim(),
+        schedule: document.getElementById('cSch').value.trim(),
+        feePerSession: document.getElementById('cFee').value,
+      });
+      if (!res.ok) return showToast('❌ ' + res.error);
+      state.selectedClassId = res.classItem.classId;
+      showToast(`Đã tạo lớp thành công! Mã lớp: ${res.classItem.code}`);
+      refreshClasses();
+    }
+
+    async function joinClassSubmit(e) {
+      e.preventDefault();
+      if (state.isDemo) return showToast('Hãy đăng ký tài khoản thật để tham gia lớp!');
+      const res = await callAPI({
+        action: 'joinClass', code: document.getElementById('joinClsCode').value,
+        uid: state.user.uid, name: state.user.name, username: state.user.username,
+      });
+      if (!res.ok) return showToast('❌ ' + res.error);
+      state.selectedClassId = res.classId;
+      showToast(`Đã vào lớp "${res.name}" thành công! 🎓`);
+      refreshClasses();
+    }
+
+    function pickProofImage(e) {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      compressImageToBase64(f, 600, (url, b64) => {
+        state.attImagePreview = url;
+        state.attImageBase64 = b64;
+        render();
+      });
+    }
+
+    async function addAttendanceSubmit(e, classId) {
+      e.preventDefault();
+      if (state.isDemo) return showToast('Tài khoản mẫu không lưu điểm danh lên máy chủ.');
+      let proofImageUrl = '';
+      if (state.attImageBase64) {
+        const up = await callAPI({ action: 'uploadImage', base64Data: state.attImageBase64, mimeType: 'image/jpeg', fileName: 'minhchung_' + Date.now() + '.jpg' });
+        if (up.ok) proofImageUrl = up.url;
+      }
+      const res = await callAPI({
+        action: 'addAttendance', classId,
+        studentName: document.getElementById('attStu').value.trim(),
+        date: document.getElementById('attDate').value,
+        status: document.getElementById('attStatus').value,
+        proofNote: document.getElementById('attNote').value.trim(),
+        proofImageUrl,
+        submittedBy: state.user.name,
+      });
+      if (!res.ok) return showToast('❌ ' + res.error);
+      state.attImageBase64 = '';
+      state.attImagePreview = '';
+      showToast('Đã lưu điểm danh & minh chứng lên Google Sheets! ✅');
+      refreshClasses();
+    }
+
+    function addNoteSubmit(e) {
+      e.preventDefault();
+      state.data.notes = [{
+        id: 'n_' + Date.now(),
+        title: document.getElementById('noteTitle').value.trim(),
+        tag: document.getElementById('noteTag').value.trim() || 'Ghi chú',
+        date: todayStr(),
+        content: document.getElementById('noteContent').value.trim(),
+      }, ...(state.data.notes || [])];
+      render();
+      persistModule('notes');
+      showToast('Đã lưu ghi chú!');
+    }
+
+    function setThemeColor(col) {
+      state.data.theme = { ...(state.data.theme || {}), accent: col };
+      applyTheme();
+      render();
+      persistModule('theme');
+    }
+
+    function setThemeMode(mode) {
+      state.data.theme = { ...(state.data.theme || {}), mode };
+      applyTheme();
+      render();
+      persistModule('theme');
+    }
+
+    function uploadAvatarFile(e) {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      compressImageToBase64(f, 300, async (url, b64) => {
+        if (state.isDemo) {
+          state.user.avatarUrl = url;
+          render();
+          return;
+        }
+        const up = await callAPI({ action: 'uploadImage', base64Data: b64, mimeType: 'image/jpeg', fileName: 'avatar_' + state.user.uid + '.jpg' });
+        if (!up.ok) return showToast('❌ ' + up.error);
+        state.user.avatarUrl = up.url;
+        await callAPI({ action: 'updateAvatar', uid: state.user.uid, avatarUrl: up.url });
+        render();
+        showToast('Đã cập nhật Avatar mới lên Google Drive! 📷');
+      });
+    }
+
+    async function submitFeedbackForm(e) {
+      e.preventDefault();
+      if (state.isDemo) return showToast('Hãy dùng tài khoản thật để gửi góp ý!');
+      const res = await callAPI({
+        action: 'submitFeedback', authorUid: state.user.uid, authorUsername: state.user.username,
+        category: document.getElementById('fbCat').value,
+        title: document.getElementById('fbTitle').value.trim(),
+        content: document.getElementById('fbContent').value.trim(),
+      });
+      if (res.ok) {
+        document.getElementById('fbTitle').value = '';
+        document.getElementById('fbContent').value = '';
+        showToast('Cảm ơn bạn! Ý kiến đã được gửi tới Người tạo ✨');
+      }
+    }
+
+    async function toggleChibiLockAdmin() {
+      const next = !state.config.chibiLockedForUsers;
+      const res = await callAPI({ action: 'toggleChibiLock', adminUid: state.user.uid, locked: next });
+      if (res.ok) {
+        state.config.chibiLockedForUsers = next;
+        render();
+        showToast('Đã cập nhật trạng thái khóa Studio Chibi!');
+      }
+    }
+
+    async function replyFeedbackAdmin(fbId) {
+      const reply = document.getElementById('rep_' + fbId).value.trim();
+      const res = await callAPI({ action: 'replyFeedback', adminUid: state.user.uid, fbId, status: 'done', adminReply: reply });
+      if (res.ok) {
+        showToast('Đã lưu phản hồi gửi người dùng!');
+        refreshAdminStats();
+      }
+    }
+
+    // Khởi chạy ứng dụng
+    applyTheme();
+    render();
+  </script>
+</body>
+</html>
