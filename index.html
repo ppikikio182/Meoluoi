@@ -485,7 +485,7 @@
       const meUsername = String((state && state.user && state.user.username) || '').trim().toLowerCase();
       const map = new Map();
 
-      (state.remoteLeaderboard || []).forEach((item) => {
+      Object.values(state.remoteSocialUsers || {}).forEach((item) => {
         if (!item || !item.username) return;
         const uname = String(item.username).trim().toLowerCase();
         if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
@@ -496,6 +496,21 @@
           avatarUrl: item.avatarUrl || '',
           totalExp: Math.max(0, Number(item.totalExp) || 0),
           level: Math.max(1, Number(item.level) || 1),
+        });
+      });
+
+      (state.remoteLeaderboard || []).forEach((item) => {
+        if (!item || !item.username) return;
+        const uname = String(item.username).trim().toLowerCase();
+        if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
+        const prev = map.get(uname);
+        map.set(uname, {
+          username: uname,
+          name: item.name || (prev && prev.name) || uname,
+          avatarEmoji: item.avatarEmoji || (prev && prev.avatarEmoji) || '🐱',
+          avatarUrl: item.avatarUrl || (prev && prev.avatarUrl) || '',
+          totalExp: Math.max(prev ? prev.totalExp : 0, Number(item.totalExp) || 0),
+          level: Math.max(prev ? prev.level : 1, Number(item.level) || 1),
         });
       });
 
@@ -3553,6 +3568,39 @@
               ensureSystemUpdateNotification();
               syncMyLeaderboardScore();
               syncSocialAndLeaderboardFromCloud(true);
+            } else if (hasValidGasUrl()) {
+              callAPI({ action: 'getUserSession', username: uname }).then(async (res) => {
+                if (res && res.ok && res.user) {
+                  const remoteUser = res.user;
+                  const blank = createBlankUserData(remoteUser);
+                  const mods = res.modules || {};
+                  state.user = {
+                    ...remoteUser,
+                    username: uname,
+                    role: (String(remoteUser.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(uname)) ? 'admin' : 'user',
+                  };
+                  state.data = {
+                    ...blank,
+                    ...mods,
+                    theme: { ...blank.theme, ...(mods.theme || {}) },
+                    profile: {
+                      ...blank.profile,
+                      ...(mods.profile || {}),
+                      publicFields: {
+                        ...DEFAULT_PUBLIC_FIELDS,
+                        ...((mods.profile && mods.profile.publicFields) || {}),
+                      },
+                    },
+                  };
+                  const clsRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
+                  state.classes = (clsRes && clsRes.ok && Array.isArray(clsRes.classes)) ? clsRes.classes : [];
+                  ensureSystemUpdateNotification();
+                  saveCurrentSessionToLocalDB();
+                  await syncMyLeaderboardScore();
+                  await syncSocialAndLeaderboardFromCloud(true);
+                  render();
+                }
+              });
             }
           }
         }
