@@ -126,9 +126,6 @@
       showBio: true,
     };
 
-    // =========================================================================
-    // STATE KHỞI TẠO
-    // =========================================================================
     const state = {
       authMode: 'login',
       user: null,
@@ -174,22 +171,21 @@
       classes: [],
       remoteLeaderboard: [],
       remoteSocialUsers: {},
+      cloudUsersSynced: false,
+      accountLockedOnLeaderboard: false,
       selectedClassId: null,
       notifFilter: 'all',
+      viewedProfileUsername: null,
+      activeChatUsername: null,
       notesSubTab: 'cornell',
       visionConnectFromId: null,
       visionDraggingId: null,
-      viewedProfileUsername: null,
-      activeChatUsername: null,
       adminStats: null,
       selectedEmotions: [],
       selectedBody: [],
       isSyncingSocial: false,
     };
 
-    // =========================================================================
-    // TIỆN ÍCH CƠ BẢN
-    // =========================================================================
     function esc(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -197,6 +193,37 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        el.classList.add('hidden');
+      }, 3200);
+    }
+
+    function hasValidGasUrl() {
+      return typeof GAS_API_URL === 'string' && GAS_API_URL.startsWith('http');
+    }
+
+    function applyTheme() {
+      const th = (state && state.data && state.data.theme) || { mode: 'warm', accent: '#6366f1' };
+      document.body.classList.remove('theme-dark', 'theme-pastel');
+      if (th.mode === 'dark') document.body.classList.add('theme-dark');
+      else if (th.mode === 'pastel') document.body.classList.add('theme-pastel');
+      document.documentElement.style.setProperty('--accent', th.accent || '#6366f1');
+    }
+
+    function todayStr() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
     }
 
     function fmtVN(iso) {
@@ -208,14 +235,6 @@
 
     function fmtVND(num) {
       return (Number(num) || 0).toLocaleString('vi-VN') + 'đ';
-    }
-
-    function todayStr() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
     }
 
     function getWeekDates() {
@@ -233,25 +252,12 @@
       });
     }
 
-    function showToast(msg) {
-      const el = document.getElementById('toast');
-      if (!el) return;
-      el.textContent = msg;
-      el.classList.remove('hidden');
-      clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => el.classList.add('hidden'), 3200);
-    }
-
-    function hasValidGasUrl() {
-      return typeof GAS_API_URL === 'string' && GAS_API_URL.startsWith('http');
-    }
-
-    function applyTheme() {
-      const th = (state && state.data && state.data.theme) || { mode: 'warm', accent: '#6366f1' };
-      document.body.classList.remove('theme-dark', 'theme-pastel');
-      if (th.mode === 'dark') document.body.classList.add('theme-dark');
-      else if (th.mode === 'pastel') document.body.classList.add('theme-pastel');
-      document.documentElement.style.setProperty('--accent', th.accent || '#6366f1');
+    function getBirthYear(userObj) {
+      const u = userObj || (state && state.user) || {};
+      const profBy = state && state.data && state.data.profile && state.data.profile.birthYear;
+      const raw = u.birthYear || profBy || '';
+      const num = Number(raw);
+      return Number.isFinite(num) && num >= 1900 && num <= 2026 ? num : '';
     }
 
     function strSeedHash(str) {
@@ -264,9 +270,10 @@
       return h >>> 0;
     }
 
-    function clampQuestExp(val) {
-      const n = Math.round(Number(val) || 10);
-      return Math.max(5, Math.min(30, n));
+    function generateAccountRecoveryCode(username) {
+      const clean = String(username || 'ML').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(2, 'X');
+      const suffix = strSeedHash(username || 'meoluoi').toString(36).toUpperCase().slice(0, 6).padEnd(6, '0');
+      return `ML-${clean}-${suffix}`;
     }
 
     function isSoleAdminUser(userObj) {
@@ -276,23 +283,11 @@
       return role === 'admin' || SOLE_ADMIN_USERNAMES.includes(uname);
     }
 
-    function getBirthYear(userObj) {
-      const u = userObj || (state && state.user) || {};
-      const profBy = state && state.data && state.data.profile && state.data.profile.birthYear;
-      const raw = u.birthYear || profBy || '';
-      const num = Number(raw);
-      return Number.isFinite(num) && num >= 1900 && num <= 2026 ? num : '';
+    function clampQuestExp(val) {
+      const n = Math.round(Number(val) || 10);
+      return Math.max(5, Math.min(30, n));
     }
 
-    function generateAccountRecoveryCode(username) {
-      const clean = String(username || 'ML').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(2, 'X');
-      const suffix = strSeedHash(username || 'meoluoi').toString(36).toUpperCase().slice(0, 6).padEnd(6, '0');
-      return `ML-${clean}-${suffix}`;
-    }
-
-    // =========================================================================
-    // EXP & LEVEL SYSTEM (1 -> 50) + TỰ ĐỘNG MỞ KHÓA + TRẦN 80 EXP/NGÀY
-    // =========================================================================
     function getLevelReqExp(level) {
       const lv = Math.max(1, Math.min(50, Number(level) || 1));
       if (lv === 1) return 30;
@@ -300,121 +295,6 @@
       if (lv <= 25) return Math.round(260 + (lv - 10) * 26);
       if (lv <= 40) return Math.round(650 + (lv - 25) * 75);
       return Math.round(1775 + (lv - 40) * 137.5);
-    }
-
-    function getLevelQuestPool(level) {
-      const lv = Math.max(1, Math.min(50, Number(level) || 1));
-      if (lv === 1) {
-        return LEVEL_1_EXACT_TASKS.map((t, idx) => ({
-          id: `${t.id}__lv1_${idx + 1}`,
-          ruleCode: t.id,
-          level: 1,
-          title: t.title,
-          exp: clampQuestExp(t.exp),
-        }));
-      }
-      const poolSize = lv === 50 ? 100 : 20 + (strSeedHash('pool_' + lv) % 60);
-      const minExp = clampQuestExp(5 + Math.floor((lv - 1) * 0.34));
-      const maxExp = clampQuestExp(Math.min(30, 8 + Math.ceil((lv - 1) * 0.46)));
-      const templates = [
-        () => ({ code: 't_habit_done_1', title: `Tick hoàn thành ít nhất 1 thói quen hôm nay (Lv.${lv})` }),
-        () => ({ code: 't_habit_done_2', title: `Hoàn thành ít nhất 2 thói quen trong ngày hôm nay (Lv.${lv})` }),
-        () => ({ code: 't_study_15', title: `Ghi nhận ít nhất 15 phút học tập hôm nay (Lv.${lv})` }),
-        () => ({ code: 't_study_30', title: `Tích lũy 30 phút học tập trong ngày hôm nay (Lv.${lv})` }),
-        () => ({ code: 't_cornell_1', title: `Viết ít nhất 1 trang Cornell Note hôm nay (Lv.${lv})` }),
-        () => ({ code: 't_vision_1', title: `Thêm hoặc cập nhật mục tiêu trên Vision Board (Lv.${lv})` }),
-        () => ({ code: 't_mood_1', title: `Ghi nhận nhật ký cảm xúc hôm nay (Lv.${lv})` }),
-      ];
-      const pool = [];
-      for (let i = 0; i < poolSize; i++) {
-        const diffRatio = (i % 7) / 6;
-        const rawExp = Math.round(minExp + diffRatio * Math.max(0, maxExp - minExp));
-        const tplObj = templates[i % templates.length](i);
-        pool.push({
-          id: `${tplObj.code}__lv${lv}_${i + 1}`,
-          ruleCode: tplObj.code,
-          level: lv,
-          title: tplObj.title,
-          exp: clampQuestExp(rawExp),
-        });
-      }
-      return pool;
-    }
-
-    function evaluateQuestCondition(q, dObj) {
-      const d = dObj || (state && state.data) || {};
-      const today = todayStr();
-      const rawId = String((q && (q.ruleCode || q.id)) || '');
-      const baseCode = rawId.split('__')[0];
-
-      const habits = d.habits || [];
-      const doneHabitsToday = habits.filter((h) => (h.doneDates || []).includes(today)).length;
-      const studyTodayMin = (d.studySessions || [])
-        .filter((s) => s.date === today)
-        .reduce((sum, s) => sum + (Number(s.minutes) || 0), 0);
-      const moodsToday = (d.moodLogs || []).filter((m) => m.date === today);
-      const notesToday = (d.notes || []).filter((n) => n.date === today).length;
-      const visions = d.visionBoard || [];
-      const prof = d.profile || {};
-      const friends = d.friends || [];
-
-      switch (baseCode) {
-        case 't_habit_create':
-          return { met: habits.length >= 1, progressText: `${Math.min(1, habits.length)}/1 thói quen` };
-        case 't_habit_done_1':
-          return { met: doneHabitsToday >= 1, progressText: `${Math.min(1, doneHabitsToday)}/1 thói quen hôm nay` };
-        case 't_habit_done_2':
-          return { met: doneHabitsToday >= 2, progressText: `${Math.min(2, doneHabitsToday)}/2 thói quen hôm nay` };
-        case 't_study_15':
-          return { met: studyTodayMin >= 15, progressText: `${Math.min(15, studyTodayMin)}/15 phút học hôm nay` };
-        case 't_study_30':
-          return { met: studyTodayMin >= 30, progressText: `${Math.min(30, studyTodayMin)}/30 phút học hôm nay` };
-        case 't_mood_1':
-          return { met: moodsToday.length >= 1, progressText: `${Math.min(1, moodsToday.length)}/1 lần ghi cảm xúc` };
-        case 't_mood_body': {
-          const hasBody = moodsToday.some((m) => Array.isArray(m.body) && m.body.length > 0);
-          return { met: hasBody, progressText: hasBody ? 'Đã ghi cảm giác cơ thể' : 'Chưa ghi cảm giác cơ thể' };
-        }
-        case 't_cornell_1':
-          return { met: notesToday >= 1, progressText: `${Math.min(1, notesToday)}/1 Cornell Note hôm nay` };
-        case 't_vision_1':
-          return { met: visions.length >= 1, progressText: `${Math.min(1, visions.length)}/1 mục tiêu Vision Board` };
-        case 't_prof_status': {
-          const changed = Boolean(prof.statusText && prof.statusText !== 'Sẵn sàng cho mục tiêu mới' && prof.statusText !== 'Đang tập trung phát triển bản thân');
-          return { met: changed, progressText: changed ? 'Đã cập nhật trạng thái' : 'Hãy sửa dòng trạng thái cá nhân' };
-        }
-        case 't_prof_interest': {
-          const changed = Boolean(prof.interests && prof.interests !== 'Học tập, Cornell Note, Vision Board');
-          return { met: changed, progressText: changed ? 'Đã cập nhật sở thích' : 'Hãy sửa mục sở thích cá nhân' };
-        }
-        case 't_friend_1':
-          return { met: friends.length >= 1, progressText: `${Math.min(1, friends.length)}/1 bạn bè` };
-        default:
-          return { met: doneHabitsToday >= 1 || studyTodayMin >= 15, progressText: 'Hoàn thành 1 thói quen hoặc 15p học' };
-      }
-    }
-
-    function getTodayEarnedExp(dObj) {
-      const d = dObj || (state && state.data) || {};
-      const map = d.dailyExpMap || {};
-      return Math.max(0, Number(map[todayStr()]) || 0);
-    }
-
-    function addDailyCappedExp(rawGain) {
-      const gain = Math.max(0, Math.round(Number(rawGain) || 0));
-      if (!gain || !state.data) return 0;
-      const today = todayStr();
-      const map = { ...(state.data.dailyExpMap || {}) };
-      const used = Math.max(0, Number(map[today]) || 0);
-      const remaining = Math.max(0, DAILY_EXP_CAP - used);
-      const actualGain = Math.min(gain, remaining);
-      if (actualGain > 0) {
-        map[today] = used + actualGain;
-        state.data.dailyExpMap = map;
-        persistModule('dailyExpMap');
-        syncMyLeaderboardScore();
-      }
-      return actualGain;
     }
 
     function computeLevelFromTotalExp(totalExp) {
@@ -437,15 +317,13 @@
     function generatePersonalRandomQuests(seedKey, salt = '', targetLevel = 1) {
       const lv = Math.max(1, Math.min(50, Number(targetLevel) || 1));
       const baseSeed = strSeedHash(`${seedKey || 'user'}_lv${lv}_${salt}`);
-      const levelPool = getLevelQuestPool(lv);
-      const pool = levelPool.map((item, idx) => ({
+      const pool = LEVEL_1_EXACT_TASKS.map((item, idx) => ({
         ...item,
         _score: strSeedHash(`${seedKey}_lv${lv}_${salt}_${item.id}_${idx}`) ^ (baseSeed + idx * 977),
       }));
       pool.sort((a, b) => a._score - b._score);
-      return pool.slice(0, 5).map((q, idx) => ({
-        id: `${q.id}__${idx}_${Date.now().toString(36).slice(-3)}`,
-        ruleCode: q.ruleCode || q.id,
+      return pool.slice(0, 4).map((q) => ({
+        id: q.id,
         level: lv,
         title: q.title,
         exp: clampQuestExp(q.exp),
@@ -453,18 +331,103 @@
       }));
     }
 
+    function evaluateQuestCondition(quest, dObj) {
+      const d = dObj || {};
+      const today = todayStr();
+      const habits = Array.isArray(d.habits) ? d.habits : [];
+      const sessions = Array.isArray(d.studySessions) ? d.studySessions : [];
+      const moods = Array.isArray(d.moodLogs) ? d.moodLogs : [];
+      const notes = Array.isArray(d.notes) ? d.notes : [];
+      const visions = Array.isArray(d.visionBoard) ? d.visionBoard : [];
+      const friends = Array.isArray(d.friends) ? d.friends : [];
+      const prof = d.profile || {};
+
+      const doneTodayCount = habits.filter((h) => (h.doneDates || []).includes(today)).length;
+      const todayMinutes = sessions
+        .filter((s) => String(s.date || '').slice(0, 10) === today)
+        .reduce((sum, s) => sum + (Number(s.minutes) || 0), 0);
+      const todayMoods = moods.filter((m) => String(m.date || '').slice(0, 10) === today);
+      const todayNotes = notes.filter((n) => String(n.date || '').slice(0, 10) === today);
+
+      const qid = String((quest && quest.id) || '');
+      switch (qid) {
+        case 't_habit_create':
+          return { met: habits.length >= 1, progressText: `${Math.min(1, habits.length)}/1 thói quen` };
+        case 't_habit_done_1':
+          return { met: doneTodayCount >= 1, progressText: `${Math.min(1, doneTodayCount)}/1 thói quen xong hôm nay` };
+        case 't_habit_done_2':
+          return { met: doneTodayCount >= 2, progressText: `${Math.min(2, doneTodayCount)}/2 thói quen xong hôm nay` };
+        case 't_study_15':
+          return { met: todayMinutes >= 15, progressText: `${Math.min(15, todayMinutes)}/15 phút hôm nay` };
+        case 't_study_30':
+          return { met: todayMinutes >= 30, progressText: `${Math.min(30, todayMinutes)}/30 phút hôm nay` };
+        case 't_mood_1':
+          return { met: todayMoods.length >= 1, progressText: `${Math.min(1, todayMoods.length)}/1 cảm xúc hôm nay` };
+        case 't_mood_body': {
+          const hasBody = todayMoods.some((m) => Array.isArray(m.body) && m.body.length > 0);
+          return { met: hasBody, progressText: hasBody ? '1/1 đã ghi cảm giác cơ thể' : '0/1 chưa chọn cảm giác cơ thể' };
+        }
+        case 't_cornell_1':
+          return { met: todayNotes.length >= 1, progressText: `${Math.min(1, todayNotes.length)}/1 trang Cornell Note hôm nay` };
+        case 't_vision_1':
+          return { met: visions.length >= 1, progressText: `${Math.min(1, visions.length)}/1 thẻ Vision Board` };
+        case 't_prof_status': {
+          const ok = Boolean(prof.statusText && prof.statusText.trim() && prof.statusText !== 'Đang tập trung phát triển bản thân' && prof.statusText !== 'Sẵn sàng cho mục tiêu mới');
+          return { met: ok, progressText: ok ? '1/1 đã cập nhật trạng thái' : '0/1 hãy sửa trạng thái cá nhân' };
+        }
+        case 't_prof_interest': {
+          const ok = Boolean(prof.interests && prof.interests.trim() && prof.interests !== 'Đọc sách, Học tập, Âm nhạc' && prof.interests !== 'Học tập, Cornell Note, Vision Board');
+          return { met: ok, progressText: ok ? '1/1 đã cập nhật sở thích' : '0/1 hãy sửa sở thích cá nhân' };
+        }
+        case 't_friend_1':
+          return { met: friends.length >= 1, progressText: `${Math.min(1, friends.length)}/1 bạn bè` };
+        default:
+          return { met: habits.length >= 1 || todayMinutes >= 15, progressText: 'Hoàn thành 1 hoạt động hôm nay' };
+      }
+    }
+
+    function getTodayEarnedExp(dObj) {
+      const d = dObj || (state && state.data) || {};
+      const map = d.dailyExpMap || {};
+      return Math.min(DAILY_EXP_CAP, Math.max(0, Number(map[todayStr()]) || 0));
+    }
+
+    function addDailyCappedExp(rawDelta) {
+      if (!state.user || !state.data) return 0;
+      const gain = Math.max(0, Math.round(Number(rawDelta) || 0));
+      if (!gain) return 0;
+      const t = todayStr();
+      const map = { ...(state.data.dailyExpMap || {}) };
+      const used = Math.min(DAILY_EXP_CAP, Math.max(0, Number(map[t]) || 0));
+      const allowed = Math.max(0, Math.min(gain, DAILY_EXP_CAP - used));
+      map[t] = used + allowed;
+      state.data.dailyExpMap = map;
+      persistModule('dailyExpMap');
+      if (allowed > 0) {
+        syncMyLeaderboardScore();
+      }
+      return allowed;
+    }
+
     function computeExpStatsForData(dObj) {
       const d = dObj || {};
       const dailyMap = d.dailyExpMap || {};
-      const dailyTotalFromCap = Object.values(dailyMap).reduce((sum, v) => sum + Math.min(DAILY_EXP_CAP, Math.max(0, Number(v) || 0)), 0);
-      const legacyHabitsExp = (d.habits || []).reduce((sum, h) => sum + ((h.doneDates || []).length * 10), 0);
-      const legacyTotalMinutes = (d.studySessions || []).reduce((sum, s) => sum + (Number(s.minutes) || 0), 0);
-      const legacyStudyExp = Math.floor(legacyTotalMinutes / 10) * 5;
+      const hasDailyRecords = Object.keys(dailyMap).length > 0;
+      let dailySum = 0;
+      Object.keys(dailyMap).forEach((iso) => {
+        dailySum += Math.min(DAILY_EXP_CAP, Math.max(0, Number(dailyMap[iso]) || 0));
+      });
+
+      const habitsExp = (d.habits || []).reduce((sum, h) => sum + ((h.doneDates || []).length * 10), 0);
+      const totalMinutes = (d.studySessions || []).reduce((sum, s) => sum + (Number(s.minutes) || 0), 0);
+      const studyExp = Math.floor(totalMinutes / 10) * 5;
       const bonusExp = (d.expQuests || [])
         .filter((q) => q && q.done)
         .reduce((sum, q) => sum + clampQuestExp(q.exp), 0);
       const earnedHistoryExp = Number(d.earnedQuestExpTotal) || 0;
-      const totalExp = Math.max(dailyTotalFromCap, legacyHabitsExp + legacyStudyExp + bonusExp + earnedHistoryExp);
+      const legacySum = Math.max(0, habitsExp + studyExp + bonusExp + earnedHistoryExp);
+
+      const totalExp = hasDailyRecords ? Math.max(dailySum, legacySum) : legacySum;
       const lvInfo = computeLevelFromTotalExp(totalExp);
       return {
         totalExp,
@@ -484,65 +447,80 @@
       const db = readLocalDB();
       const meUsername = String((state && state.user && state.user.username) || '').trim().toLowerCase();
       const map = new Map();
+      const hasCloudSource = hasValidGasUrl() && state.cloudUsersSynced;
+      const validSheetUsers = new Set(Object.keys(state.remoteSocialUsers || {}).map((k) => String(k).trim().toLowerCase()));
 
-      Object.values(state.remoteSocialUsers || {}).forEach((item) => {
-        if (!item || !item.username) return;
-        const uname = String(item.username).trim().toLowerCase();
-        if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
-        map.set(uname, {
-          username: uname,
-          name: item.name || uname,
-          avatarEmoji: item.avatarEmoji || '🐱',
-          avatarUrl: item.avatarUrl || '',
-          totalExp: Math.max(0, Number(item.totalExp) || 0),
-          level: Math.max(1, Number(item.level) || 1),
+      if (hasCloudSource) {
+        Object.values(state.remoteSocialUsers || {}).forEach((item) => {
+          if (!item || !item.username) return;
+          const uname = String(item.username).trim().toLowerCase();
+          if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
+          map.set(uname, {
+            username: uname,
+            name: item.name || uname,
+            avatarEmoji: item.avatarEmoji || '🐱',
+            avatarUrl: item.avatarUrl || '',
+            totalExp: Math.max(0, Number(item.totalExp) || 0),
+            level: Math.max(1, Number(item.level) || 1),
+          });
         });
-      });
 
-      (state.remoteLeaderboard || []).forEach((item) => {
-        if (!item || !item.username) return;
-        const uname = String(item.username).trim().toLowerCase();
-        if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
-        const prev = map.get(uname);
-        map.set(uname, {
-          username: uname,
-          name: item.name || (prev && prev.name) || uname,
-          avatarEmoji: item.avatarEmoji || (prev && prev.avatarEmoji) || '🐱',
-          avatarUrl: item.avatarUrl || (prev && prev.avatarUrl) || '',
-          totalExp: Math.max(prev ? prev.totalExp : 0, Number(item.totalExp) || 0),
-          level: Math.max(prev ? prev.level : 1, Number(item.level) || 1),
+        (state.remoteLeaderboard || []).forEach((item) => {
+          if (!item || !item.username) return;
+          const uname = String(item.username).trim().toLowerCase();
+          if (!validSheetUsers.has(uname)) return;
+          if (SOLE_ADMIN_USERNAMES.includes(uname) || String(item.role || '').toLowerCase() === 'admin') return;
+          const prev = map.get(uname);
+          map.set(uname, {
+            username: uname,
+            name: item.name || (prev && prev.name) || uname,
+            avatarEmoji: item.avatarEmoji || (prev && prev.avatarEmoji) || '🐱',
+            avatarUrl: item.avatarUrl || (prev && prev.avatarUrl) || '',
+            totalExp: Math.max(prev ? prev.totalExp : 0, Number(item.totalExp) || 0),
+            level: Math.max(prev ? prev.level : 1, Number(item.level) || 1),
+          });
         });
-      });
 
-      Object.values(db.users || {}).forEach((rec) => {
-        if (!rec || !rec.user || !rec.user.username) return;
-        if (isSoleAdminUser(rec.user)) return;
-        const uname = String(rec.user.username).trim().toLowerCase();
-        const stats = computeExpStatsForData(rec.data || {});
-        const existing = map.get(uname);
-        const bestExp = Math.max(existing ? existing.totalExp : 0, stats.totalExp);
-        const bestLv = Math.max(existing ? existing.level : 1, stats.level);
-        map.set(uname, {
-          username: uname,
-          name: rec.user.name || (existing && existing.name) || uname,
-          avatarEmoji: rec.user.avatarEmoji || (existing && existing.avatarEmoji) || '🐱',
-          avatarUrl: rec.user.avatarUrl || (existing && existing.avatarUrl) || '',
-          totalExp: bestExp,
-          level: bestLv,
+        if (state && state.user && meUsername && !isSoleAdminUser(state.user) && validSheetUsers.has(meUsername)) {
+          const myStats = computeExpStats();
+          const existingMe = map.get(meUsername);
+          map.set(meUsername, {
+            username: meUsername,
+            name: state.user.name || meUsername,
+            avatarEmoji: state.user.avatarEmoji || '🐱',
+            avatarUrl: state.user.avatarUrl || '',
+            totalExp: Math.max(myStats.totalExp, existingMe ? existingMe.totalExp : 0),
+            level: Math.max(myStats.level, existingMe ? existingMe.level : 1),
+          });
+        }
+      } else {
+        Object.values(db.users || {}).forEach((rec) => {
+          if (!rec || !rec.user || !rec.user.username) return;
+          if (isSoleAdminUser(rec.user)) return;
+          const uname = String(rec.user.username).trim().toLowerCase();
+          const stats = computeExpStatsForData(rec.data || {});
+          map.set(uname, {
+            username: uname,
+            name: rec.user.name || uname,
+            avatarEmoji: rec.user.avatarEmoji || '🐱',
+            avatarUrl: rec.user.avatarUrl || '',
+            totalExp: stats.totalExp,
+            level: stats.level,
+          });
         });
-      });
 
-      if (state && state.user && meUsername && !isSoleAdminUser(state.user)) {
-        const myStats = computeExpStats();
-        const existingMe = map.get(meUsername);
-        map.set(meUsername, {
-          username: meUsername,
-          name: state.user.name || meUsername,
-          avatarEmoji: state.user.avatarEmoji || '🐱',
-          avatarUrl: state.user.avatarUrl || '',
-          totalExp: Math.max(myStats.totalExp, existingMe ? existingMe.totalExp : 0),
-          level: Math.max(myStats.level, existingMe ? existingMe.level : 1),
-        });
+        if (state && state.user && meUsername && !isSoleAdminUser(state.user)) {
+          const myStats = computeExpStats();
+          const existingMe = map.get(meUsername);
+          map.set(meUsername, {
+            username: meUsername,
+            name: state.user.name || meUsername,
+            avatarEmoji: state.user.avatarEmoji || '🐱',
+            avatarUrl: state.user.avatarUrl || '',
+            totalExp: Math.max(myStats.totalExp, existingMe ? existingMe.totalExp : 0),
+            level: Math.max(myStats.level, existingMe ? existingMe.level : 1),
+          });
+        }
       }
 
       const sorted = Array.from(map.values()).sort((a, b) => {
@@ -558,9 +536,6 @@
       }));
     }
 
-    // =========================================================================
-    // LƯU TRỮ LOCAL & ĐỒNG BỘ GOOGLE SHEETS (BẢNG XẾP HẠNG, KẾT BẠN, NHẮN TIN)
-    // =========================================================================
     function readLocalDB() {
       try {
         const raw = localStorage.getItem(LOCAL_DB_KEY);
@@ -663,6 +638,7 @@
 
     async function syncMyLeaderboardScore() {
       if (!state.user || !state.user.username) return;
+      if (state.accountLockedOnLeaderboard) return;
       const stats = computeExpStats();
       const uname = String(state.user.username).trim().toLowerCase();
       const existing = (state.remoteLeaderboard || []).filter((x) => String(x.username || '').toLowerCase() !== uname);
@@ -680,7 +656,7 @@
       state.remoteLeaderboard = existing;
 
       if (hasValidGasUrl() && state.user.uid) {
-        callAPI({
+        const res = await callAPI({
           action: 'syncLeaderboard',
           uid: state.user.uid,
           username: uname,
@@ -690,7 +666,11 @@
           avatarUrl: state.user.avatarUrl || '',
           totalExp: stats.totalExp,
           level: stats.level,
-        }).catch(() => {});
+        });
+        if (res && res.deletedUser) {
+          state.accountLockedOnLeaderboard = true;
+          state.remoteLeaderboard = (state.remoteLeaderboard || []).filter((x) => String(x.username || '').toLowerCase() !== uname);
+        }
       }
     }
 
@@ -705,7 +685,31 @@
           uid: state.user.uid,
           username: state.user.username,
         });
-        if (!res || !res.ok) return;
+        if (!res || !res.ok) {
+          if (!silent) showToast('⚠️ Không thể kết nối Google Sheets: ' + ((res && res.error) || 'Kiểm tra lại link GAS_API_URL'));
+          return;
+        }
+
+        if (res.usersMap && typeof res.usersMap === 'object') {
+          state.remoteSocialUsers = res.usersMap;
+          state.cloudUsersSynced = true;
+
+          const db = readLocalDB();
+          let dbChanged = false;
+          Object.keys(db.users || {}).forEach((localUname) => {
+            if (!res.usersMap[localUname]) {
+              delete db.users[localUname];
+              dbChanged = true;
+            }
+          });
+          if (dbChanged) writeLocalDB(db);
+        }
+
+        const me = String(state.user.username || '').trim().toLowerCase();
+        const existsInSheet = res.meExistsInSheet !== undefined
+          ? Boolean(res.meExistsInSheet)
+          : Boolean(res.usersMap && res.usersMap[me]);
+        state.accountLockedOnLeaderboard = !existsInSheet;
 
         if (Array.isArray(res.leaderboard)) {
           state.remoteLeaderboard = res.leaderboard;
@@ -741,7 +745,6 @@
         }
         if (Array.isArray(res.messages)) {
           const threads = { ...(state.data.messagesByThread || {}) };
-          const me = String(state.user.username).trim().toLowerCase();
           res.messages.forEach((m) => {
             if (!m || !m.text) return;
             const s = String(m.sender || '').trim().toLowerCase();
@@ -779,8 +782,14 @@
         persistModule('friendRequestsIn');
         persistModule('friendRequestsOut');
         persistModule('messagesByThread');
-        saveCurrentSessionToLocalDB();
-        if (!silent) showToast('✓ Đã đồng bộ tin nhắn, lời mời kết bạn & Bảng xếp hạng!');
+        if (!state.accountLockedOnLeaderboard) {
+          saveCurrentSessionToLocalDB();
+        }
+        if (!silent) {
+          showToast(state.accountLockedOnLeaderboard
+            ? '🔒 Tài khoản của bạn không còn trên Google Sheet nên đã bị khóa khỏi BXH!'
+            : '✓ Đã đồng bộ Bảng xếp hạng (' + (state.remoteLeaderboard || []).length + ' thành viên), tin nhắn & kết bạn!');
+        }
         const activeTag = document.activeElement && document.activeElement.tagName;
         if (silent && (activeTag === 'INPUT' || activeTag === 'TEXTAREA')) return;
         render();
@@ -840,9 +849,6 @@
       }
     }
 
-    // =========================================================================
-    // ĐĂNG NHẬP / ĐĂNG KÝ / ĐĂNG XUẤT
-    // =========================================================================
     function renderAuthScreen() {
       const isReg = state.authMode === 'register';
       return `
@@ -1115,9 +1121,6 @@
       `;
     }
 
-    // =========================================================================
-    // ĐIỀU HƯỚNG & LAYOUT CHÍNH
-    // =========================================================================
     function isAdultTutorOrTeacher(userObj) {
       const u = userObj || state.user || {};
       const by = getBirthYear(u);
@@ -1288,9 +1291,6 @@
       }
     }
 
-    // =========================================================================
-    // TAB 1: TỔNG QUAN & EXP (MỞ KHÓA TỰ ĐỘNG · TRẦN 80 EXP/NGÀY)
-    // =========================================================================
     function renderDashboardTab() {
       const exp = computeExpStats();
       const quests = state.data.expQuests || [];
@@ -1433,27 +1433,34 @@
       showToast(`Đã đổi bộ nhiệm vụ mới cho Level ${curLv}!`);
     }
 
-    // =========================================================================
-    // TAB 2: BẢNG XẾP HẠNG (TỰ ĐỘNG CẬP NHẬT TỪ GOOGLE SHEETS) & THÔNG BÁO
-    // =========================================================================
     function renderLeaderboardTab() {
       const board = getExpLeaderboard();
       const myEntry = board.find((x) => x.isMe);
+      const isLocked = Boolean(state.accountLockedOnLeaderboard);
       return `
         <div class="space-y-4 text-xs">
+          ${isLocked ? `
+            <div class="card p-4 border-l-4 border-l-red-500 bg-red-500/10 space-y-1">
+              <div class="font-extrabold text-sm text-red-600">🔒 Tài khoản @${esc(state.user.username)} đã bị khóa trên Bảng xếp hạng</div>
+              <div class="muted">Tài khoản này không tồn tại hoặc đã bị xóa khỏi trang tính <strong>Users</strong> trên Google Sheets nên đã tự động bị gỡ khỏi Bảng xếp hạng.</div>
+            </div>
+          ` : ''}
+
           <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 class="text-base font-extrabold">🏆 Bảng xếp hạng EXP cộng đồng</h2>
-              <p class="muted">Tự động cập nhật từ Google Sheets. Bấm vào thành viên bất kỳ để xem trang cá nhân (theo chế độ Riêng tư / Công khai của họ).</p>
+              <h2 class="text-base font-extrabold">🏆 Bảng xếp hạng EXP cộng đồng (${board.length} thành viên)</h2>
+              <p class="muted">Đồng bộ trực tiếp với sheet <strong>Users</strong>. Tài khoản không có hoặc bị xóa khỏi sheet sẽ tự động bị khóa &amp; loại khỏi bảng xếp hạng.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              ${myEntry ? `<div class="px-3.5 py-2 alt border b-theme font-extrabold accent-text">Hạng #${myEntry.rank} · Cấp ${myEntry.level} (${myEntry.totalExp} EXP)</div>` : ''}
-              <button type="button" onclick="refreshLeaderboardNow()" class="btn-accent px-3.5 py-2 font-extrabold">↻ Cập nhật BXH</button>
+              ${isLocked
+                ? `<div class="px-3.5 py-2 rounded-xl bg-red-600/15 text-red-600 font-extrabold">🔒 Đã bị khóa khỏi BXH</div>`
+                : (myEntry ? `<div class="px-3.5 py-2 alt border b-theme font-extrabold accent-text">Hạng #${myEntry.rank} · Cấp ${myEntry.level} (${myEntry.totalExp} EXP)</div>` : '')}
+              <button type="button" onclick="refreshLeaderboardNow()" class="btn-accent px-3.5 py-2 font-extrabold">↻ Đồng bộ BXH ngay</button>
             </div>
           </div>
 
           <div class="card p-5 space-y-2.5">
-            ${board.length === 0 ? `<div class="p-6 alt border b-theme text-center muted">Chưa có dữ liệu xếp hạng.</div>` : board.map((item) => {
+            ${board.length === 0 ? `<div class="p-6 alt border b-theme text-center muted">Chưa có thành viên hợp lệ trên Google Sheets.</div>` : board.map((item) => {
               const medal = item.rank === 1 ? '🥇' : item.rank === 2 ? '🥈' : item.rank === 3 ? '🥉' : `#${item.rank}`;
               const avatarHtml = item.avatarUrl
                 ? `<img src="${esc(item.avatarUrl)}" alt="Avatar" class="w-9 h-9 rounded-full object-cover border b-theme" />`
@@ -1513,9 +1520,6 @@
       `;
     }
 
-    // =========================================================================
-    // TAB 3: TRANG CÁ NHÂN (CHẾ ĐỘ RIÊNG TƯ / CÔNG KHAI + TÙY CHỌN MỤC HIỂN THỊ)
-    // =========================================================================
     function getPublicUserRecord(username) {
       const clean = String(username || '').trim().toLowerCase();
       const db = readLocalDB();
@@ -1842,9 +1846,6 @@
       showToast(`Đã lưu trang cá nhân (${accountVisibility === 'private' ? '🔒 Riêng tư' : '🌐 Công khai'})!`);
     }
 
-    // =========================================================================
-    // TAB 4: BẠN BÈ (GỬI LỜI MỜI -> CHẤP NHẬN / XÓA) & NHẮN TIN ĐỒNG BỘ
-    // =========================================================================
     function renderFriendsTab() {
       const friends = state.data.friends || [];
       const reqIn = state.data.friendRequestsIn || [];
@@ -2219,9 +2220,6 @@
       }
     }
 
-    // =========================================================================
-    // TAB 5: THÓI QUEN, HỌC TẬP & CẢM XÚC
-    // =========================================================================
     function renderHabitsTab() {
       const habits = state.data.habits || [];
       const sessions = state.data.studySessions || [];
@@ -2408,9 +2406,6 @@
       showToast('Đã lưu nhật ký cảm xúc!');
     }
 
-    // =========================================================================
-    // TAB 6: CORNELL NOTE (FONT & MÀU CHỮ) & VISION BOARD (DÁN ẢNH NỐI DÂY ĐỎ)
-    // =========================================================================
     const CORNELL_FONT_OPTIONS = [
       { id: 'sans', label: 'Hiện đại (Sans)', css: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
       { id: 'serif', label: 'Cổ điển (Serif)', css: 'Georgia, "Times New Roman", serif' },
@@ -2886,9 +2881,6 @@
       showToast('Đã gỡ thẻ khỏi bảng Vision Board.');
     }
 
-    // =========================================================================
-    // TAB 7: LỚP HỌC & GIA SƯ / GIÁO VIÊN
-    // =========================================================================
     function renderClassesTab() {
       const classes = state.classes || [];
       const canCreate = canAutoCreateClass(state.user);
@@ -3103,9 +3095,6 @@
       showToast('📨 Đã gửi yêu cầu mở tạo lớp tới Quản trị viên!');
     }
 
-    // =========================================================================
-    // TAB 8: THEO DÕI RIÊNG & IN PHIẾU HỌC PHÍ RIÊNG TỪNG LỚP
-    // =========================================================================
     function renderAnalyticsTab() {
       const week = getWeekDates();
       const habits = state.data.habits || [];
@@ -3319,9 +3308,6 @@
       }, 80);
     }
 
-    // =========================================================================
-    // TAB 9: CÀI ĐẶT, TẠO/XÓA TÀI KHOẢN & GIỚI THIỆU PHIÊN BẢN v3.3
-    // =========================================================================
     function renderSettingsTab() {
       const th = state.data.theme || { mode: 'warm', accent: '#6366f1' };
       return `
@@ -3533,9 +3519,6 @@
       showToast(approved ? '✓ Đã duyệt yêu cầu!' : 'Đã từ chối yêu cầu.');
     }
 
-    // =========================================================================
-    // KHỞI ĐỘNG ỨNG DỤNG
-    // =========================================================================
     let socialPollTimer = null;
     function startSocialAutoPoller() {
       if (socialPollTimer) clearInterval(socialPollTimer);
