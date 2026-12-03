@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mèo Lười" />
   <meta name="theme-color" content="#6366f1" />
-  <title>Mèo Lười v1.2 — Không gian cá nhân &amp; Lớp học</title>
+  <title>Mèo Lười v3.1 — Không gian cá nhân &amp; Lớp học</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
@@ -72,13 +72,14 @@
 
   <script>
     // =========================================================================
-    // CẤU HÌNH KẾT NỐI BACKEND (Thay link /exec của bạn vào đây)
+    // CẤU HÌNH KẾT NỐI BACKEND (Đã gắn sẵn link /exec của bạn)
     // =========================================================================
-    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbz-dNzsqiRXQdKRWH_68ceSv8seiuCTqmO2RShlnvsdr8cU62p66dnfKhpE9ezsnSqpcg/exec';
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbz-dNzsqiRXQdKRMH_68ceSv8seiuCTqmO2RShInvsdzr8cU62p66dnFKhpE9ezsnSqpcg/exec';
     const APP_VERSION_LABEL = 'v3.1';
     const SOLE_ADMIN_USERNAMES = ['quanly_meoluoi', 'admin'];
     const SESSION_KEY = 'meo_luoi_session_v12';
     const LOCAL_DB_KEY = 'meo_luoi_local_db_v12';
+    const MAX_FRIENDS_LIMIT = 500;
 
     const LEVEL_1_EXACT_TASKS = [
       { title: 'Tạo 1 thói quen mới để theo dõi mỗi ngày', exp: 10 },
@@ -135,7 +136,7 @@
       if (lv === 1) return 50;
       if (lv === 50) return 100;
       const hash = strSeedHash('pool_size_lv_' + lv);
-      return 20 + (hash % 81); // 20..100 nhiệm vụ cho mỗi level
+      return 20 + (hash % 81);
     }
 
     function getLevelQuestPool(level) {
@@ -204,12 +205,7 @@
       }
       const nextLevelReq = getLevelReqExp(level);
       const progressPct = level >= 50 ? 100 : Math.min(100, Math.round((remaining / Math.max(1, nextLevelReq)) * 100));
-      return {
-        level,
-        currentLevelExp: remaining,
-        nextLevelReq,
-        progressPct,
-      };
+      return { level, currentLevelExp: remaining, nextLevelReq, progressPct };
     }
 
     function strSeedHash(str) {
@@ -381,6 +377,23 @@
     ];
     const BODY_SENSATIONS = ['Tỉnh táo', 'Tràn năng lượng', 'Buồn ngủ', 'Đau đầu nhẹ', 'Căng vai gáy', 'Thư giãn'];
 
+    function readLocalDB() {
+      try {
+        const raw = localStorage.getItem(LOCAL_DB_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return { users: (parsed && parsed.users) || {} };
+      } catch (e) {
+        return { users: {} };
+      }
+    }
+
+    function writeLocalDB(dbObj) {
+      try {
+        const safeDb = { users: (dbObj && dbObj.users) || {} };
+        localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(safeDb));
+      } catch (e) {}
+    }
+
     function saveCurrentSessionToLocalDB() {
       if (!state || !state.user || !state.user.username) return;
       const cleanUser = String(state.user.username).trim().toLowerCase();
@@ -425,7 +438,6 @@
             action: 'updateAvatar',
             uid: state.user.uid,
             name: state.user.name,
-            birthYear: getBirthYear(state.user),
             avatarEmoji: state.user.avatarEmoji || '🐱',
             avatarUrl: state.user.avatarUrl || '',
           });
@@ -435,98 +447,8 @@
 
     async function callAPI(payload) {
       if (!hasValidGasUrl()) {
-        const act = payload && payload.action;
-        if (act === 'createClass') {
-          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-          let code = '';
-          for (let i = 0; i < 6; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
-          const classItem = {
-            classId: 'cls_' + Date.now(),
-            code,
-            name: payload.name,
-            subject: payload.subject || 'Gia sư',
-            roleType: payload.roleType || 'Gia sư',
-            schedule: payload.schedule || 'Linh hoạt',
-            feePerSession: Number(payload.feePerSession) || 0,
-            teacherUid: payload.teacherUid,
-            teacherName: payload.teacherName,
-            students: [],
-            attendanceLogs: [],
-          };
-          return { ok: true, classItem };
-        }
-        if (act === 'joinClass') {
-          const code = String(payload.code || '').trim().toUpperCase();
-          const role = payload.studentRole === 'Sinh viên' ? 'Sinh viên' : 'Học sinh';
-          const db = readLocalDB();
-          let foundClass = null;
-          Object.values(db.users || {}).forEach((rec) => {
-            (rec.classes || []).forEach((c) => {
-              if (String(c.code || '').toUpperCase() === code) {
-                foundClass = c;
-                c.students = Array.isArray(c.students) ? c.students : [];
-                if (!c.students.some((s) => s.uid === payload.uid)) {
-                  c.students.push({ uid: payload.uid, name: payload.name, username: payload.username, role });
-                }
-              }
-            });
-          });
-          writeLocalDB(db);
-          if (!foundClass) {
-            return {
-              ok: true,
-              classItem: {
-                classId: 'cls_joined_' + code,
-                code,
-                name: 'Lớp ' + code,
-                subject: 'Lớp học',
-                roleType: role,
-                schedule: 'Linh hoạt',
-                feePerSession: 0,
-                teacherUid: 'remote',
-                teacherName: 'Giáo viên',
-                students: [{ uid: payload.uid, name: payload.name, username: payload.username, role }],
-                attendanceLogs: [],
-              },
-            };
-          }
-          return { ok: true, classId: foundClass.classId, name: foundClass.name, role };
-        }
-        if (act === 'listClasses') {
-          const db = readLocalDB();
-          const meRec = db.users[String((state.user && state.user.username) || '').toLowerCase()];
-          const own = (meRec && meRec.classes) || state.classes || [];
-          const joined = [];
-          Object.values(db.users || {}).forEach((rec) => {
-            (rec.classes || []).forEach((c) => {
-              if (Array.isArray(c.students) && c.students.some((s) => s.uid === payload.uid)) {
-                joined.push(c);
-              }
-            });
-          });
-          const map = new Map();
-          [...own, ...joined].forEach((c) => c && c.classId && map.set(c.classId, c));
-          return { ok: true, classes: Array.from(map.values()) };
-        }
-        if (act === 'addAttendance') {
-          return { ok: true, attId: 'att_' + Date.now() };
-        }
-        if (act === 'submitFeedback') {
-          return { ok: true };
-        }
-        if (act === 'submitAdminRequest' || act === 'reviewAdminRequest' || act === 'replyFeedback' || act === 'toggleChibiLock') {
-          return { ok: true };
-        }
-        if (act === 'adminStats') {
-          const db = readLocalDB();
-          const usersArr = Object.values(db.users || {}).map((r) => r.user).filter(Boolean);
-          const allClasses = [];
-          Object.values(db.users || {}).forEach((r) => (r.classes || []).forEach((c) => allClasses.push(c)));
-          return { ok: true, totalUsers: usersArr.length, totalClasses: allClasses.length, users: usersArr, feedbacks: state.data.feedbacks || [], config: state.config };
-        }
-        return { ok: true };
+        return { ok: false, error: 'Chưa cấu hình GAS_API_URL!' };
       }
-
       try {
         const resp = await fetch(GAS_API_URL, {
           method: 'POST',
@@ -540,10 +462,7 @@
     }
 
     function logoutUser() {
-      setUserOnlineStatus(false);
-      try {
-        localStorage.removeItem(SESSION_KEY);
-      } catch (e) {}
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
       state.user = null;
       state.viewedProfileUsername = null;
       state.activeChatUsername = null;
@@ -565,7 +484,7 @@
       state.data.expQuests = generatePersonalRandomQuests(seed, Date.now().toString(36), curLv);
       persistModule('expQuests');
       render();
-      showToast(`Đã random bộ nhiệm vụ mới cho Level ${curLv} (5 - 30 EXP/nhiệm vụ)!`);
+      showToast(`Đã random bộ nhiệm vụ mới cho Level ${curLv}!`);
     }
 
     function getWeekDates() {
@@ -579,66 +498,8 @@
         const y = dt.getFullYear();
         const m = String(dt.getMonth() + 1).padStart(2, '0');
         const d = String(dt.getDate()).padStart(2, '0');
-        return {
-          label,
-          short: `${d}/${m}`,
-          iso: `${y}-${m}-${d}`,
-        };
+        return { label, short: `${d}/${m}`, iso: `${y}-${m}-${d}` };
       });
-    }
-
-    function readLocalDB() {
-      try {
-        const raw = localStorage.getItem(LOCAL_DB_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return { users: (parsed && parsed.users) || {} };
-      } catch (e) {
-        return { users: {} };
-      }
-    }
-
-    function writeLocalDB(dbObj) {
-      try {
-        const safeDb = { users: (dbObj && dbObj.users) || {} };
-        localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(safeDb));
-      } catch (e) {
-        showToast('Không thể lưu dữ liệu cục bộ (bộ nhớ trình duyệt có thể đã đầy).');
-      }
-    }
-
-    function setUserOnlineStatus(isOnline) {
-      if (!state.user || !state.user.username) return;
-      const cleanUser = String(state.user.username).trim().toLowerCase();
-      state.user = {
-        ...state.user,
-        isOnline: Boolean(isOnline),
-        lastActiveAt: new Date().toISOString(),
-      };
-      if (state.data && state.data.profile) {
-        state.data.profile = {
-          ...state.data.profile,
-          lastActiveAt: state.user.lastActiveAt,
-        };
-      }
-      const db = readLocalDB();
-      if (db.users[cleanUser]) {
-        db.users[cleanUser] = {
-          ...db.users[cleanUser],
-          user: {
-            ...db.users[cleanUser].user,
-            isOnline: Boolean(isOnline),
-            lastActiveAt: state.user.lastActiveAt,
-          },
-          data: {
-            ...(db.users[cleanUser].data || {}),
-            profile: {
-              ...((db.users[cleanUser].data && db.users[cleanUser].data.profile) || {}),
-              lastActiveAt: state.user.lastActiveAt,
-            },
-          },
-        };
-        writeLocalDB(db);
-      }
     }
 
     function getAccountVisibilityMode(userObj, dataObj) {
@@ -646,16 +507,6 @@
       const uObj = userObj || {};
       const raw = dProf.accountVisibility || uObj.accountVisibility || 'public';
       return raw === 'private' ? 'private' : 'public';
-    }
-
-    function getUserOnlineInfo(userObj, dataObj) {
-      const uObj = userObj || {};
-      const lastMs = uObj.lastActiveAt ? new Date(uObj.lastActiveAt).getTime() : 0;
-      const isRecent = lastMs > 0 && (Date.now() - lastMs) < 5 * 60 * 1000;
-      const isOnline = Boolean(uObj.isOnline && isRecent);
-      return isOnline
-        ? { online: true, label: 'Online' }
-        : { online: false, label: 'Offline' };
     }
 
     function isStrangerPeer(peerUsername) {
@@ -676,76 +527,36 @@
     function getNicknameForPeer(peerUsername) {
       const cleanPeer = String(peerUsername || '').trim().toLowerCase();
       if (!cleanPeer) return '';
-      const myNick = (state.data && state.data.nicknames && state.data.nicknames[cleanPeer]) || '';
-      if (myNick) return String(myNick);
-
-      const db = readLocalDB();
-      const peerRec = db.users[cleanPeer];
-      const me = String((state.user && state.user.username) || '').trim().toLowerCase();
-      const peerSetNickForMe =
-        peerRec &&
-        peerRec.data &&
-        peerRec.data.nicknames &&
-        peerRec.data.nicknames[me];
-      return peerSetNickForMe ? String(peerSetNickForMe) : '';
+      return String((state.data && state.data.nicknames && state.data.nicknames[cleanPeer]) || '');
     }
 
     function setNicknameForPeer(peerUsername, nickname) {
       const cleanPeer = String(peerUsername || '').trim().toLowerCase();
-      const me = String((state.user && state.user.username) || '').trim().toLowerCase();
-      if (!cleanPeer || !me) return;
-
+      if (!cleanPeer) return;
       const cleanNick = String(nickname || '').trim();
       state.data.nicknames = { ...(state.data.nicknames || {}) };
-      if (cleanNick) {
-        state.data.nicknames[cleanPeer] = cleanNick;
-      } else {
-        delete state.data.nicknames[cleanPeer];
-      }
+      if (cleanNick) state.data.nicknames[cleanPeer] = cleanNick;
+      else delete state.data.nicknames[cleanPeer];
       persistModule('nicknames');
-
-      const db = readLocalDB();
-      if (db.users[cleanPeer]) {
-        db.users[cleanPeer].data = db.users[cleanPeer].data || createBlankUserData(db.users[cleanPeer].user);
-        db.users[cleanPeer].data.nicknames = { ...(db.users[cleanPeer].data.nicknames || {}) };
-        if (cleanNick) {
-          db.users[cleanPeer].data.nicknames[me] = cleanNick;
-        } else {
-          delete db.users[cleanPeer].data.nicknames[me];
-        }
-        writeLocalDB(db);
-      }
     }
 
     function getThreadKey(userA, userB) {
-      return [String(userA || '').trim().toLowerCase(), String(userB || '').trim().toLowerCase()]
-        .sort()
-        .join('__');
+      return [String(userA || '').trim().toLowerCase(), String(userB || '').trim().toLowerCase()].sort().join('__');
     }
 
     function getMessagesWithPeer(peerUsername) {
       if (!state.user || !peerUsername) return [];
       const key = getThreadKey(state.user.username, peerUsername);
       const fromMe = (state.data && state.data.messagesByThread && state.data.messagesByThread[key]) || [];
-
       const db = readLocalDB();
       const peerRec = db.users[String(peerUsername || '').trim().toLowerCase()];
-      const fromPeer =
-        (peerRec &&
-          peerRec.data &&
-          peerRec.data.messagesByThread &&
-          peerRec.data.messagesByThread[key]) ||
-        [];
-
+      const fromPeer = (peerRec && peerRec.data && peerRec.data.messagesByThread && peerRec.data.messagesByThread[key]) || [];
       const mergedMap = new Map();
       [...fromMe, ...fromPeer].forEach((msg, idx) => {
         if (!msg || !msg.text) return;
         const msgId = msg.id || `msg_${idx}_${msg.time || ''}_${msg.text}`;
-        if (!mergedMap.has(msgId)) {
-          mergedMap.set(msgId, msg);
-        }
+        if (!mergedMap.has(msgId)) mergedMap.set(msgId, msg);
       });
-
       return Array.from(mergedMap.values()).sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
     }
 
@@ -837,7 +648,7 @@
           id: markerId,
           type: 'update',
           title: `Cập nhật Mèo Lười ${APP_VERSION_LABEL}`,
-          message: `Hệ thống đã cập nhật phiên bản ${APP_VERSION_LABEL}: bổ sung khu vực Thông báo riêng, hiển thị năm sinh trên trang cá nhân và quy trình duyệt yêu cầu mở tạo lớp.`,
+          message: `Hệ thống đã cập nhật phiên bản ${APP_VERSION_LABEL}: đồng bộ tài khoản, lớp học và duyệt yêu cầu trên Google Sheets.`,
           createdAt: fmtVN(todayStr()),
           read: false,
         });
@@ -921,55 +732,52 @@
       return quota > 0;
     }
 
-    function handleLoginSubmit(e) {
+    async function handleLoginSubmit(e) {
       e.preventDefault();
       const cleanUser = document.getElementById('loginUser').value.trim().toLowerCase().replace(/^@+/, '');
       const pass = document.getElementById('loginPass').value;
+      if (!cleanUser) return showToast('Vui lòng nhập ID / Username.');
+
       const db = readLocalDB();
-      let rec = db.users[cleanUser];
+      const rec = db.users[cleanUser];
 
-      if (!rec) {
-        const isInitAdmin = SOLE_ADMIN_USERNAMES.includes(cleanUser);
-        const userObj = {
-          uid: 'uid_' + strSeedHash(cleanUser),
-          username: cleanUser,
-          name: cleanUser,
-          role: isInitAdmin ? 'admin' : 'user',
-          birthYear: 2005,
-          recoveryCode: generateAccountRecoveryCode(cleanUser),
-          avatarEmoji: '🐱',
-          avatarUrl: '',
-        };
-        rec = {
-          user: userObj,
-          pass,
-          data: createBlankUserData(userObj),
-          classes: [],
-        };
-        db.users[cleanUser] = rec;
-        writeLocalDB(db);
+      showToast('⏳ Đang đăng nhập...');
+      const res = await callAPI({
+        action: 'login',
+        username: cleanUser,
+        password: pass,
+      });
+      if (!res.ok) {
+        return showToast('❌ ' + (res.error || 'Sai ID hoặc mật khẩu!'));
       }
-
-      const blank = createBlankUserData(rec.user);
-      const enforcedRole = (String(rec.user.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user';
+      const remoteUser = res.user || {};
+      const enforcedRole = (String(remoteUser.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user';
       state.user = {
-        ...rec.user,
+        ...remoteUser,
+        username: cleanUser,
         role: enforcedRole,
-        recoveryCode: rec.user.recoveryCode || generateAccountRecoveryCode(rec.user.username),
+        recoveryCode: remoteUser.recoveryCode || generateAccountRecoveryCode(cleanUser),
       };
+      const blank = createBlankUserData(state.user);
+      const mods = res.modules || {};
+      const localData = (rec && rec.data) || {};
       state.data = {
         ...blank,
-        ...(rec.data || {}),
-        theme: { ...blank.theme, ...((rec.data && rec.data.theme) || {}) },
-        profile: { ...blank.profile, ...((rec.data && rec.data.profile) || {}) },
+        ...localData,
+        ...mods,
+        theme: { ...blank.theme, ...(localData.theme || {}), ...(mods.theme || {}) },
+        profile: { ...blank.profile, ...(localData.profile || {}), ...(mods.profile || {}) },
         expQuests:
-          Array.isArray(rec.data && rec.data.expQuests) && rec.data.expQuests.length
-            ? rec.data.expQuests
-            : blank.expQuests,
-        tuitionPaidMap: { ...(blank.tuitionPaidMap || {}), ...((rec.data && rec.data.tuitionPaidMap) || {}) },
-        notifications: Array.isArray(rec.data && rec.data.notifications) ? rec.data.notifications : blank.notifications,
+          Array.isArray(mods.expQuests) && mods.expQuests.length
+            ? mods.expQuests
+            : (Array.isArray(localData.expQuests) && localData.expQuests.length ? localData.expQuests : blank.expQuests),
+        tuitionPaidMap: { ...(blank.tuitionPaidMap || {}), ...(localData.tuitionPaidMap || {}), ...(mods.tuitionPaidMap || {}) },
+        notifications: Array.isArray(mods.notifications)
+          ? mods.notifications
+          : (Array.isArray(localData.notifications) ? localData.notifications : blank.notifications),
       };
-      state.classes = rec.classes || [];
+      const clsRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
+      state.classes = (clsRes && clsRes.ok && Array.isArray(clsRes.classes)) ? clsRes.classes : ((rec && rec.classes) || []);
       ensureSystemUpdateNotification();
       saveCurrentSessionToLocalDB();
       applyTheme();
@@ -977,7 +785,7 @@
       showToast(`Chào mừng ${state.user.name} quay lại Mèo Lười ${APP_VERSION_LABEL}!`);
     }
 
-    function handleRegisterSubmit(e) {
+    async function handleRegisterSubmit(e) {
       e.preventDefault();
       const name = document.getElementById('regName').value.trim();
       const cleanUser = document.getElementById('regUser').value.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
@@ -989,25 +797,36 @@
         return showToast('ID / Username cần ít nhất 3 ký tự.');
       }
 
-      const db = readLocalDB();
-      if (db.users[cleanUser]) {
-        return showToast(`ID @${cleanUser} đã tồn tại trên thiết bị này.`);
-      }
-
-      const userObj = {
-        uid: 'uid_' + Date.now(),
+      const recoveryCode = generateAccountRecoveryCode(cleanUser);
+      showToast('⏳ Đang tạo tài khoản...');
+      const res = await callAPI({
+        action: 'register',
         username: cleanUser,
+        password: pass,
         name: name || cleanUser,
-        role: SOLE_ADMIN_USERNAMES.includes(cleanUser) ? 'admin' : 'user',
+        gender: 'female',
         birthYear,
-        recoveryCode: generateAccountRecoveryCode(cleanUser),
+        recoveryCode,
         avatarEmoji,
+      });
+      if (!res.ok) {
+        return showToast('❌ ' + (res.error || 'Không thể tạo tài khoản!'));
+      }
+      const remoteUser = res.user || {};
+      const userObj = {
+        uid: remoteUser.uid || 'uid_' + Date.now(),
+        username: cleanUser,
+        name: remoteUser.name || name || cleanUser,
+        role: (String(remoteUser.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user',
+        birthYear: remoteUser.birthYear || birthYear,
+        recoveryCode: remoteUser.recoveryCode || recoveryCode,
+        avatarEmoji: remoteUser.avatarEmoji || avatarEmoji,
         avatarUrl: '',
       };
 
+      const db = readLocalDB();
       db.users[cleanUser] = {
         user: userObj,
-        pass,
         data: createBlankUserData(userObj),
         classes: [],
       };
@@ -1019,6 +838,9 @@
       state.classes = [];
       state.tab = 'dashboard';
       saveCurrentSessionToLocalDB();
+      await persistModule('profile');
+      await persistModule('expQuests');
+      await persistModule('notifications');
       applyTheme();
       render();
       showToast(`🎉 Tạo tài khoản thành công! Mã của bạn: ${userObj.recoveryCode}`);
@@ -1128,11 +950,7 @@
         days.push({ iso, short: `${day}/${m}`, exp: val, ok });
       }
 
-      return {
-        days,
-        qualifiedDaysCount,
-        unlocked: qualifiedDaysCount >= 7,
-      };
+      return { days, qualifiedDaysCount, unlocked: qualifiedDaysCount >= 7 };
     }
 
     function recordDailyExpGain(deltaExp) {
@@ -1167,10 +985,6 @@
       rec.data.profileVisitors = [visitEntry, ...(rec.data.profileVisitors || [])].slice(0, 50);
       db.users[cleanTarget] = rec;
       writeLocalDB(db);
-
-      if (state.viewedProfile && String(state.viewedProfile.username).toLowerCase() === cleanTarget) {
-        state.viewedProfile.visitors = rec.data.profileVisitors;
-      }
     }
 
     const state = {
@@ -1302,8 +1116,6 @@
         ? `<img src="${esc(state.user.avatarUrl)}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border b-theme" />`
         : `<div class="w-10 h-10 rounded-full alt border b-theme flex items-center justify-center text-xl">${esc(state.user.avatarEmoji || '🐱')}</div>`;
 
-      const myOnline = getUserOnlineInfo(state.user, state.data);
-
       return `
         <div class="min-h-screen flex flex-col md:flex-row">
           <aside class="no-print hidden md:flex md:w-64 md:flex-col card rounded-none border-y-0 border-l-0 p-4 justify-between shrink-0">
@@ -1329,7 +1141,7 @@
                 ${avatarHTML}
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold truncate">${esc(state.user.name)}</div>
-                  <div class="text-[11px] muted truncate">@${esc(state.user.username)} · <span class="${myOnline.online ? 'text-emerald-600 font-bold' : 'muted'}">${myOnline.label}</span></div>
+                  <div class="text-[11px] muted truncate">@${esc(state.user.username)}</div>
                 </div>
               </div>
               <button onclick="logoutUser()" class="w-full py-2 alt border b-theme text-xs font-bold hover:bg-red-500/10 hover:text-red-600">Đăng xuất</button>
@@ -1456,9 +1268,7 @@
     }
 
     function markSingleNotificationRead(id) {
-      state.data.notifications = (state.data.notifications || []).map((n) =>
-        n.id === id ? { ...n, read: true } : n
-      );
+      state.data.notifications = (state.data.notifications || []).map((n) => n.id === id ? { ...n, read: true } : n);
       persistModule('notifications');
       render();
     }
@@ -1530,7 +1340,7 @@
               <div class="space-y-2 pt-1">
                 <div class="text-xs font-extrabold text-emerald-600">🔓 Đã mở khóa danh sách người ghé thăm trang cá nhân của bạn (${visitors.length} lượt):</div>
                 ${visitors.length === 0 ? `
-                  <div class="p-3 alt border b-theme text-xs muted">Chưa có tài khoản nào ghé thăm trang cá nhân của bạn. Hãy kết bạn hoặc chia sẻ ID để người khác vào xem!</div>
+                  <div class="p-3 alt border b-theme text-xs muted">Chưa có tài khoản nào ghé thăm trang cá nhân của bạn.</div>
                 ` : `
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     ${visitors.map((v) => `
@@ -1648,17 +1458,13 @@
       const prevLv = computeExpStats().level;
       const target = (state.data.expQuests || []).find((q) => q.id === id);
       const expGain = target && !target.done ? clampQuestExp(target.exp) : 0;
-      state.data.expQuests = (state.data.expQuests || []).map((q) =>
-        q.id === id ? { ...q, done: !q.done } : q
-      );
+      state.data.expQuests = (state.data.expQuests || []).map((q) => q.id === id ? { ...q, done: !q.done } : q);
       persistModule('expQuests');
       if (expGain > 0) recordDailyExpGain(expGain);
 
       const newLv = computeExpStats().level;
       if (newLv > prevLv) {
-        const doneSum = (state.data.expQuests || [])
-          .filter((q) => q && q.done)
-          .reduce((sum, q) => sum + clampQuestExp(q.exp), 0);
+        const doneSum = (state.data.expQuests || []).filter((q) => q && q.done).reduce((sum, q) => sum + clampQuestExp(q.exp), 0);
         if (doneSum > 0) {
           state.data.earnedQuestExpTotal = (Number(state.data.earnedQuestExpTotal) || 0) + doneSum;
           persistModule('earnedQuestExpTotal');
@@ -1667,7 +1473,7 @@
         state.data.expQuests = generatePersonalRandomQuests(seed, 'lvup_' + newLv, newLv);
         persistModule('expQuests');
         render();
-        showToast(`🎉 Chúc mừng bạn đã lên Cấp ${newLv}! Đã mở khóa bộ nhiệm vụ mới (5 - 30 EXP).`);
+        showToast(`🎉 Chúc mừng bạn đã lên Cấp ${newLv}!`);
         return;
       }
 
@@ -1684,12 +1490,9 @@
       state.data.dailyExpMap = map;
       persistModule('dailyExpMap');
       render();
-      showToast(`Đã cập nhật EXP hôm nay: ${next} EXP (mục tiêu 30 - 60 EXP/ngày).`);
+      showToast(`Đã cập nhật EXP hôm nay: ${next} EXP.`);
     }
 
-    // =========================================================================
-    // YÊU CẦU SỬA NĂM SINH KÈM LÝ DO CHÍNH ĐÁNG CHO ADMIN DUYỆT
-    // =========================================================================
     function renderBirthYearRequestBlock(curBirthYear) {
       const myReqs = state.data.birthYearRequests || [];
       return `
@@ -1718,7 +1521,7 @@
               </div>
               <div>
                 <label class="block font-bold mb-1">Lý do chính đáng *</label>
-                <textarea id="reqBirthYearReason" rows="2" placeholder="Nhập lý do chính đáng cần sửa năm sinh (VD: Nhập nhầm số khi đăng ký tài khoản...)..." class="w-full p-2.5 alt border b-theme outline-none"></textarea>
+                <textarea id="reqBirthYearReason" rows="2" placeholder="Nhập lý do chính đáng cần sửa năm sinh..." class="w-full p-2.5 alt border b-theme outline-none"></textarea>
               </div>
               <button type="button" onclick="submitBirthYearChangeRequest()" class="btn-accent px-4 py-2 font-extrabold">📨 Gửi yêu cầu tới Admin</button>
             </div>
@@ -1757,7 +1560,7 @@
       const curYear = getBirthYear(state.user);
 
       if (!Number.isFinite(newYear) || newYear < 1900 || newYear > 2026) {
-        return showToast('Vui lòng nhập năm sinh hợp lệ (từ 1900 đến 2026).');
+        return showToast('Vui lòng nhập năm sinh hợp lệ (1900 - 2026).');
       }
       if (curYear && newYear === Number(curYear)) {
         return showToast('Năm sinh mới phải khác với năm sinh hiện tại.');
@@ -1792,30 +1595,25 @@
         }
       });
 
-      if (hasValidGasUrl()) {
-        await callAPI({
-          action: 'submitAdminRequest',
-          reqId,
-          reqType: 'birth_year',
-          applicantUid: state.user.uid,
-          applicantUsername: state.user.username,
-          applicantName: state.user.name,
-          currentValue: String(curYear || ''),
-          requestedValue: String(newYear),
-          roleType: '',
-          reason,
-        });
-      }
+      await callAPI({
+        action: 'submitAdminRequest',
+        reqId,
+        reqType: 'birth_year',
+        applicantUid: state.user.uid,
+        applicantUsername: state.user.username,
+        applicantName: state.user.name,
+        currentValue: String(curYear || ''),
+        requestedValue: String(newYear),
+        roleType: '',
+        reason,
+      });
 
       state.showBirthYearReqForm = false;
-      state.birthYearReqSubmittedNotice = `Đã gửi yêu cầu đổi năm sinh (${curYear || '—'} → ${newYear}) kèm lý do tới Admin. Vui lòng đợi Admin duyệt!`;
+      state.birthYearReqSubmittedNotice = `Đã gửi yêu cầu đổi năm sinh (${curYear || '—'} → ${newYear}) kèm lý do tới Admin.`;
       render();
       showToast('📨 Đã gửi yêu cầu sửa năm sinh tới Admin!');
     }
 
-    // =========================================================================
-    // MÈO LƯỜI v3.1: CHẾ ĐỘ RIÊNG TƯ / CÔNG KHAI, ONLINE/OFFLINE & TRANG CÁ NHÂN
-    // =========================================================================
     function renderProfileTab() {
       const prof = state.data.profile || {};
       const exp = computeExpStats();
@@ -1842,7 +1640,6 @@
         const visMode = isOtherAdmin ? 'private' : getAccountVisibilityMode(otherUser, otherData);
         const nickName = getNicknameForPeer(otherUser.username);
         const otherStats = computeExpStatsForData(otherData);
-        const oLevel = otherStats.level;
         const otherBirthYear = getBirthYear(otherUser) || otherProf.birthYear || '';
 
         return `
@@ -1861,7 +1658,7 @@
                   ${esc(otherUser.name)}
                   ${nickName ? `<span class="accent-text font-bold">(${esc(nickName)})</span>` : ''}
                 </h2>
-                ${isOtherAdmin ? '' : `<div class="muted">@${esc(otherUser.username)} · Cấp ${oLevel}</div>`}
+                ${isOtherAdmin ? '' : `<div class="muted">@${esc(otherUser.username)} · Cấp ${otherStats.level}</div>`}
               </div>
             </div>
 
@@ -1871,7 +1668,7 @@
               </div>
             ` : visMode === 'private' ? `
               <div class="p-4 alt border b-theme muted">
-                🔒 Tài khoản này đang bật chế độ <strong>Riêng tư</strong>. Bạn chỉ có thể xem Tên, @ID và Cấp độ.
+                🔒 Tài khoản này đang bật chế độ <strong>Riêng tư</strong>.
               </div>
             ` : `
               <div class="space-y-2.5">
@@ -1927,15 +1724,14 @@
             <div class="p-3 alt border b-theme font-bold accent-text">${esc(prof.statusText || 'Đang học tập & rèn thói quen')}</div>
             <p class="leading-relaxed">${esc(prof.bio || '')}</p>
             <div class="p-3 alt border b-theme"><span class="font-bold">Sở thích:</span> ${esc(prof.interests || '')}</div>
-            <div class="text-[11px] muted">Chế độ tài khoản hiện tại: <strong>${curMode === 'private' ? '🔒 Riêng tư (chỉ hiện tên, @ID, cấp độ)' : '🌐 Công khai'}</strong></div>
+            <div class="text-[11px] muted">Chế độ tài khoản hiện tại: <strong>${curMode === 'private' ? '🔒 Riêng tư' : '🌐 Công khai'}</strong></div>
           </div>
 
           <div class="lg:col-span-7 space-y-4">
             <form onsubmit="saveCustomProfileSubmit(event)" class="card p-5 space-y-3">
               <h3 class="font-extrabold text-sm">🪪 Trang cá nhân &amp; Chế độ tài khoản</h3>
-
               <div class="space-y-1.5">
-                <label class="block font-bold">Chế độ tài khoản (chỉ chọn 1 trong hai)</label>
+                <label class="block font-bold">Chế độ tài khoản</label>
                 <div class="grid grid-cols-2 gap-2">
                   <label class="p-3 alt border b-theme flex items-center gap-2 font-bold cursor-pointer">
                     <input type="radio" name="accVisMode" value="private" ${curMode === 'private' ? 'checked' : ''} />
@@ -1946,24 +1742,22 @@
                     <span>🌐 Công khai</span>
                   </label>
                 </div>
-                <div class="text-[11px] muted">Khi chọn <strong>Riêng tư</strong>, người khác chỉ xem được tên, @ID và cấp độ, không xem được các thông tin còn lại.</div>
               </div>
-
               <div>
                 <label class="block font-bold mb-1">Dòng trạng thái hiện tại</label>
-                <input id="profStatus" value="${esc(prof.statusText || '')}" placeholder="VD: Đang ôn thi / Đang làm việc" class="w-full px-3 py-2 alt border b-theme outline-none font-semibold" />
+                <input id="profStatus" value="${esc(prof.statusText || '')}" class="w-full px-3 py-2 alt border b-theme outline-none font-semibold" />
               </div>
               <div>
                 <label class="block font-bold mb-1">Sở thích của bạn</label>
-                <input id="profInterests" value="${esc(prof.interests || '')}" placeholder="VD: Đọc sách, Cầu lông, Piano..." class="w-full px-3 py-2 alt border b-theme outline-none font-semibold" />
+                <input id="profInterests" value="${esc(prof.interests || '')}" class="w-full px-3 py-2 alt border b-theme outline-none font-semibold" />
               </div>
               <div>
-                <label class="block font-bold mb-1">Giới thiệu bản thân trên trang cá nhân</label>
-                <textarea id="profBio" rows="3" placeholder="Viết vài dòng giới thiệu..." class="w-full p-3 alt border b-theme outline-none">${esc(prof.bio || '')}</textarea>
+                <label class="block font-bold mb-1">Giới thiệu bản thân</label>
+                <textarea id="profBio" rows="3" class="w-full p-3 alt border b-theme outline-none">${esc(prof.bio || '')}</textarea>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span class="text-[11px] ${visitQual.unlocked ? 'text-emerald-600 font-bold' : 'muted'}">
-                  ${visitQual.unlocked ? '🔓 Đã đạt 7 ngày (30-60 EXP/ngày): Xem được ai đã vào trang cá nhân ở Tổng quan.' : `🔒 Đạt ${visitQual.qualifiedDaysCount}/7 ngày (30-60 EXP/ngày) để mở xem lượt vào trang cá nhân.`}
+                  ${visitQual.unlocked ? '🔓 Đã mở xem người vào trang cá nhân.' : `🔒 Đạt ${visitQual.qualifiedDaysCount}/7 ngày (30-60 EXP/ngày) để mở xem lượt vào trang cá nhân.`}
                 </span>
                 <button class="btn-accent px-5 py-2.5 font-extrabold">Lưu cài đặt trang cá nhân</button>
               </div>
@@ -2016,36 +1810,14 @@
           canvas.height = Math.max(1, Math.round(img.height * scale));
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-
-          state.user.avatarUrl = dataUrl;
-          if (hasValidGasUrl()) {
-            const base64Data = dataUrl.split(',')[1] || '';
-            const up = await callAPI({
-              action: 'uploadImage',
-              base64Data,
-              mimeType: 'image/jpeg',
-              fileName: `avatar_${state.user.username}_${Date.now()}.jpg`,
-            });
-            if (up && up.ok && up.url) {
-              state.user.avatarUrl = up.url;
-            }
-          }
+          state.user.avatarUrl = canvas.toDataURL('image/jpeg', 0.8);
           await syncProfileToCloud();
           render();
-          showToast('Đã cập nhật Avatar từ thiết bị!');
+          showToast('🖼️ Đã cập nhật ảnh Avatar mới!');
         };
         img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
-    }
-
-    async function selectAvatarEmoji(emoji) {
-      state.user.avatarEmoji = emoji || '🐱';
-      state.user.avatarUrl = '';
-      await syncProfileToCloud();
-      render();
-      showToast('Đã đổi biểu tượng Avatar!');
     }
 
     async function clearCustomAvatarImage() {
@@ -2055,83 +1827,69 @@
       showToast('Đã gỡ ảnh Avatar tải lên.');
     }
 
+    async function selectAvatarEmoji(em) {
+      state.user.avatarUrl = '';
+      state.user.avatarEmoji = em;
+      await syncProfileToCloud();
+      render();
+      showToast('Đã đổi biểu tượng Avatar!');
+    }
+
+    // =========================================================================
+    // BẠN BÈ (Tối đa 500 bạn bè, riêng Admin không giới hạn) & NHẮN TIN
+    // =========================================================================
     function renderFriendsTab() {
       const db = readLocalDB();
-      const me = String((state.user && state.user.username) || '').trim().toLowerCase();
+      const me = String(state.user.username || '').toLowerCase();
+      const isMeAdmin = isSoleAdminUser(state.user);
       const friends = state.data.friends || [];
       const reqIn = state.data.friendRequestsIn || [];
       const reqOut = state.data.friendRequestsOut || [];
       const q = String(state.friendSearchQuery || '').trim().toLowerCase();
 
-      const allUsers = Object.values(db.users || {})
-        .map((r) => r && r.user)
-        .filter((u) => u && u.username && String(u.username).toLowerCase() !== me);
+      const allOthers = Object.values(db.users || {})
+        .map((r) => r.user)
+        .filter((u) => u && String(u.username || '').toLowerCase() !== me);
 
       const searchResults = q
-        ? allUsers.filter((u) =>
-            String(u.username).toLowerCase().includes(q) ||
+        ? allOthers.filter((u) =>
+            String(u.username || '').toLowerCase().includes(q) ||
             String(u.name || '').toLowerCase().includes(q)
           )
-        : allUsers;
+        : allOthers.slice(0, 12);
 
       return `
         <div class="space-y-4 text-xs">
           <div class="card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">🔍 Tìm kiếm bạn bè &amp; tài khoản</h3>
-            <input
-              value="${esc(state.friendSearchQuery)}"
-              oninput="state.friendSearchQuery=this.value; render()"
-              placeholder="Nhập tên hoặc @ID tài khoản để tìm kiếm..."
-              class="w-full px-3.5 py-2.5 alt border b-theme outline-none font-semibold"
-            />
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto">
-              ${searchResults.length === 0 ? `
-                <div class="col-span-full p-4 alt border b-theme text-center muted">Không tìm thấy tài khoản phù hợp.</div>
-              ` : searchResults.map((u) => {
-                const uname = String(u.username).toLowerCase();
-                const isFriend = friends.includes(uname);
-                const isOut = reqOut.includes(uname);
-                const isIn = reqIn.includes(uname);
-                return `
-                  <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                      <span class="text-xl">${esc(u.avatarEmoji || '🐱')}</span>
-                      <div class="min-w-0">
-                        <div class="font-extrabold truncate">${esc(u.name || uname)}</div>
-                        <div class="text-[11px] muted truncate">@${esc(uname)}</div>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      <button type="button" onclick="openOtherUserProfile('${esc(uname)}')" class="px-2.5 py-1.5 rounded-xl border b-theme font-bold">Xem</button>
-                      ${isFriend ? `
-                        <span class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold">Bạn bè</span>
-                      ` : isIn ? `
-                        <button type="button" onclick="acceptFriendRequest('${esc(uname)}')" class="px-2.5 py-1.5 btn-accent font-bold">Chấp nhận</button>
-                      ` : isOut ? `
-                        <span class="px-2.5 py-1.5 rounded-xl alt border b-theme muted font-bold">Đã gửi</span>
-                      ` : `
-                        <button type="button" onclick="sendFriendRequest('${esc(uname)}')" class="px-2.5 py-1.5 btn-accent font-bold">+ Kết bạn</button>
-                      `}
-                    </div>
-                  </div>
-                `;
-              }).join('')}
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-extrabold text-sm">👥 Bạn bè &amp; Tìm kiếm người dùng</h3>
+                <p class="muted">Kết bạn để dễ dàng nhắn tin và theo dõi trang cá nhân.</p>
+              </div>
+              <span class="px-3 py-1.5 alt border b-theme font-extrabold accent-text">
+                ${isMeAdmin ? `Bạn bè: ${friends.length} (Admin không giới hạn)` : `Bạn bè: ${friends.length}/${MAX_FRIENDS_LIMIT}`}
+              </span>
             </div>
+            <input value="${esc(state.friendSearchQuery || '')}" oninput="state.friendSearchQuery=this.value; render()" placeholder="Tìm theo tên hoặc @ID người dùng..." class="w-full px-3.5 py-2.5 alt border b-theme outline-none font-semibold" />
           </div>
 
           ${reqIn.length > 0 ? `
             <div class="card p-5 space-y-2.5">
-              <h3 class="font-extrabold text-sm">📩 Lời mời kết bạn đang chờ (${reqIn.length})</h3>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <h4 class="font-extrabold text-sm">📩 Lời mời kết bạn nhận được (${reqIn.length})</h4>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 ${reqIn.map((uname) => {
-                  const uRec = db.users[uname];
-                  const uObj = (uRec && uRec.user) || { username: uname, name: uname, avatarEmoji: '🐱' };
+                  const rec = db.users[uname];
+                  const u = (rec && rec.user) || { username: uname, name: uname, avatarEmoji: '🐱' };
+                  const hideId = isSoleAdminUser(u);
                   return `
                     <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
-                      <div class="font-extrabold truncate">${esc(uObj.name)} <span class="muted font-normal">@${esc(uname)}</span></div>
-                      <div class="flex gap-1.5 shrink-0">
-                        <button type="button" onclick="acceptFriendRequest('${esc(uname)}')" class="px-3 py-1.5 btn-accent font-bold">Đồng ý</button>
-                        <button type="button" onclick="declineFriendRequest('${esc(uname)}')" class="px-3 py-1.5 alt border b-theme font-bold text-red-600">Từ chối</button>
+                      <div>
+                        <div class="font-extrabold">${esc(u.avatarEmoji || '🐱')} ${esc(u.name)}</div>
+                        ${hideId ? '' : `<div class="text-[11px] muted">@${esc(u.username)}</div>`}
+                      </div>
+                      <div class="flex gap-1.5">
+                        <button type="button" onclick="acceptFriendRequest('${esc(uname)}')" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl font-bold">Chấp nhận</button>
+                        <button type="button" onclick="declineFriendRequest('${esc(uname)}')" class="px-3 py-1.5 alt border b-theme rounded-xl font-bold">Từ chối</button>
                       </div>
                     </div>
                   `;
@@ -2140,296 +1898,227 @@
             </div>
           ` : ''}
 
-          <div class="card p-5 space-y-2.5">
-            <h3 class="font-extrabold text-sm">Danh sách bạn bè (${friends.length}${isSoleAdminUser(state.user) ? ' · Không giới hạn' : '/500'})</h3>
-            ${friends.length === 0 ? `
-              <div class="p-4 alt border b-theme text-center muted">Bạn chưa có bạn bè nào. Hãy tìm kiếm tài khoản ở trên để gửi lời mời kết bạn!</div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="card p-5 space-y-2.5">
+              <h4 class="font-extrabold text-sm">✅ Danh sách bạn bè (${friends.length}${isMeAdmin ? '' : '/' + MAX_FRIENDS_LIMIT})</h4>
+              ${friends.length === 0 ? `<div class="p-4 alt border b-theme muted text-center">Bạn chưa có người bạn nào.</div>` : friends.map((uname) => {
+                const rec = db.users[uname];
+                const u = (rec && rec.user) || { username: uname, name: uname, avatarEmoji: '🐱' };
+                const hideId = isSoleAdminUser(u);
+                return `
+                  <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-extrabold truncate">${esc(u.avatarEmoji || '🐱')} ${esc(u.name)}</div>
+                      ${hideId ? '' : `<div class="text-[11px] muted truncate">@${esc(u.username)}</div>`}
+                    </div>
+                    <div class="flex gap-1.5 shrink-0">
+                      <button type="button" onclick="openChatWithPeer('${esc(u.username)}')" class="btn-accent px-3 py-1.5 font-bold">Nhắn tin</button>
+                      <button type="button" onclick="openOtherUserProfile('${esc(u.username)}')" class="px-2.5 py-1.5 alt border b-theme font-bold">Trang</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="card p-5 space-y-2.5">
+              <h4 class="font-extrabold text-sm">🔍 Khám phá người dùng (${searchResults.length})</h4>
+              ${searchResults.length === 0 ? `<div class="p-4 alt border b-theme muted text-center">Không tìm thấy tài khoản phù hợp.</div>` : searchResults.map((u) => {
+                const uname = String(u.username || '').toLowerCase();
+                const isFriend = friends.includes(uname);
+                const isOut = reqOut.includes(uname);
+                const hideId = isSoleAdminUser(u);
+                return `
+                  <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-extrabold truncate">${esc(u.avatarEmoji || '🐱')} ${esc(u.name)}</div>
+                      ${hideId ? '' : `<div class="text-[11px] muted truncate">@${esc(u.username)}</div>`}
+                    </div>
+                    <div class="flex gap-1.5 shrink-0">
+                      <button type="button" onclick="openOtherUserProfile('${esc(uname)}')" class="px-2.5 py-1.5 alt border b-theme font-bold">Xem trang</button>
+                      <button type="button" onclick="sendFriendRequest('${esc(uname)}')" class="px-3 py-1.5 rounded-xl font-bold ${isFriend ? 'bg-emerald-600 text-white' : 'btn-accent'}">
+                        ${isFriend ? '✓ Bạn bè' : isOut ? 'Đã gửi' : '+ Kết bạn'}
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function sendFriendRequest(targetUsername) {
+      const cleanTarget = String(targetUsername || '').trim().toLowerCase();
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!cleanTarget || cleanTarget === me) return;
+
+      const myFriends = state.data.friends || [];
+      if (myFriends.includes(cleanTarget)) return showToast('Hai bạn đã là bạn bè!');
+      if (!isSoleAdminUser(state.user) && myFriends.length >= MAX_FRIENDS_LIMIT) {
+        return showToast(`Bạn đã đạt giới hạn tối đa ${MAX_FRIENDS_LIMIT} bạn bè!`);
+      }
+
+      const db = readLocalDB();
+      const targetRec = db.users[cleanTarget];
+      if (targetRec && targetRec.user && !isSoleAdminUser(targetRec.user)) {
+        const targetFriends = (targetRec.data && targetRec.data.friends) || [];
+        if (targetFriends.length >= MAX_FRIENDS_LIMIT) {
+          return showToast(`Tài khoản này đã đạt giới hạn ${MAX_FRIENDS_LIMIT} bạn bè.`);
+        }
+      }
+
+      if ((state.data.friendRequestsIn || []).includes(cleanTarget)) {
+        return acceptFriendRequest(cleanTarget);
+      }
+
+      if (!(state.data.friendRequestsOut || []).includes(cleanTarget)) {
+        state.data.friendRequestsOut = [...(state.data.friendRequestsOut || []), cleanTarget];
+        persistModule('friendRequestsOut');
+      }
+      if (targetRec) {
+        targetRec.data = targetRec.data || createBlankUserData(targetRec.user);
+        const inList = targetRec.data.friendRequestsIn || [];
+        if (!inList.includes(me)) {
+          targetRec.data.friendRequestsIn = [me, ...inList];
+          writeLocalDB(db);
+        }
+      }
+      render();
+      showToast('📨 Đã gửi lời mời kết bạn!');
+    }
+
+    function acceptFriendRequest(fromUsername) {
+      const cleanFrom = String(fromUsername || '').trim().toLowerCase();
+      const me = String(state.user.username || '').trim().toLowerCase();
+      if (!cleanFrom) return;
+
+      const myFriends = state.data.friends || [];
+      if (!isSoleAdminUser(state.user) && myFriends.length >= MAX_FRIENDS_LIMIT) {
+        return showToast(`Bạn đã đạt giới hạn tối đa ${MAX_FRIENDS_LIMIT} bạn bè!`);
+      }
+
+      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => x !== cleanFrom);
+      if (!myFriends.includes(cleanFrom)) {
+        state.data.friends = [...myFriends, cleanFrom];
+      }
+      persistModule('friends');
+      persistModule('friendRequestsIn');
+
+      const db = readLocalDB();
+      if (db.users[cleanFrom]) {
+        db.users[cleanFrom].data = db.users[cleanFrom].data || createBlankUserData(db.users[cleanFrom].user);
+        db.users[cleanFrom].data.friendRequestsOut = (db.users[cleanFrom].data.friendRequestsOut || []).filter((x) => x !== me);
+        const fList = db.users[cleanFrom].data.friends || [];
+        if (!fList.includes(me)) {
+          db.users[cleanFrom].data.friends = [...fList, me];
+        }
+        writeLocalDB(db);
+      }
+      render();
+      showToast('🎉 Đã trở thành bạn bè!');
+    }
+
+    function declineFriendRequest(fromUsername) {
+      const cleanFrom = String(fromUsername || '').trim().toLowerCase();
+      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => x !== cleanFrom);
+      persistModule('friendRequestsIn');
+      render();
+      showToast('Đã từ chối lời mời kết bạn.');
+    }
+
+    function openChatWithPeer(peerUsername) {
+      const cleanPeer = String(peerUsername || '').trim().toLowerCase();
+      if (!cleanPeer) return;
+      state.activeChatUsername = cleanPeer;
+      state.tab = 'messages';
+      render();
+    }
+
+    function renderMessagesTab() {
+      const db = readLocalDB();
+      const me = String(state.user.username || '').toLowerCase();
+      const friends = state.data.friends || [];
+      const allPeers = Object.values(db.users || {})
+        .map((r) => r.user)
+        .filter((u) => u && String(u.username || '').toLowerCase() !== me);
+
+      const activePeer = state.activeChatUsername || (friends[0] || (allPeers[0] && allPeers[0].username) || '');
+      const peerRec = activePeer ? db.users[activePeer] : null;
+      const peerUser = (peerRec && peerRec.user) || (activePeer ? { username: activePeer, name: activePeer, avatarEmoji: '🐱' } : null);
+      const msgs = activePeer ? getMessagesWithPeer(activePeer) : [];
+
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+          <div class="lg:col-span-4 card p-4 space-y-3 h-fit">
+            <h3 class="font-extrabold text-sm">💬 Trò chuyện</h3>
+            <div class="space-y-1.5 max-h-96 overflow-y-auto">
+              ${allPeers.length === 0 ? `<div class="p-4 alt border b-theme muted text-center">Chưa có người dùng khác để nhắn tin.</div>` : allPeers.map((u) => {
+                const uname = String(u.username || '').toLowerCase();
+                const isSelected = uname === activePeer;
+                const hideId = isSoleAdminUser(u);
+                return `
+                  <button type="button" onclick="state.activeChatUsername='${esc(uname)}'; render()" class="w-full p-3 rounded-xl text-left flex items-center justify-between gap-2 ${isSelected ? 'btn-accent' : 'alt border b-theme'}">
+                    <div class="min-w-0">
+                      <div class="font-extrabold truncate">${esc(u.avatarEmoji || '🐱')} ${esc(u.name)}</div>
+                      ${hideId ? '' : `<div class="text-[10px] opacity-80 truncate">@${esc(u.username)}</div>`}
+                    </div>
+                    ${friends.includes(uname) ? '<span class="text-[10px] font-bold">Bạn bè</span>' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="lg:col-span-8 card p-4 flex flex-col justify-between min-h-[380px] space-y-3">
+            ${!peerUser ? `
+              <div class="flex-1 flex items-center justify-center muted">Chọn một người ở cột bên trái để bắt đầu nhắn tin.</div>
             ` : `
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                ${friends.map((uname) => {
-                  const fRec = db.users[uname];
-                  const fUser = (fRec && fRec.user) || { username: uname, name: uname, avatarEmoji: '🐱' };
+              <div class="flex items-center justify-between border-b b-theme pb-2.5">
+                <div>
+                  <div class="font-extrabold text-sm">${esc(peerUser.avatarEmoji || '🐱')} ${esc(peerUser.name)}</div>
+                  ${isSoleAdminUser(peerUser) ? '' : `<div class="text-[11px] muted">@${esc(peerUser.username)}</div>`}
+                </div>
+                <button type="button" onclick="openOtherUserProfile('${esc(peerUser.username)}')" class="px-3 py-1.5 alt border b-theme font-bold">Xem trang</button>
+              </div>
+
+              <div class="flex-1 space-y-2 max-h-72 overflow-y-auto p-2 alt border b-theme">
+                ${msgs.length === 0 ? `<div class="text-center muted py-8">Chưa có tin nhắn nào. Hãy gửi lời chào!</div>` : msgs.map((m) => {
+                  const isMine = String(m.sender || '').toLowerCase() === me;
                   return `
-                    <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
-                      <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="text-xl">${esc(fUser.avatarEmoji || '🐱')}</span>
-                        <div class="min-w-0">
-                          <div class="font-extrabold truncate">${esc(fUser.name || uname)}</div>
-                          <div class="text-[11px] muted truncate">@${esc(uname)}</div>
-                        </div>
-                      </div>
-                      <div class="flex gap-1.5 shrink-0">
-                        <button type="button" onclick="openOtherUserProfile('${esc(uname)}')" class="px-2.5 py-1.5 rounded-xl border b-theme font-bold">Trang cá nhân</button>
-                        <button type="button" onclick="openChatWithPeer('${esc(uname)}')" class="px-2.5 py-1.5 btn-accent font-bold">Nhắn tin</button>
+                    <div class="flex ${isMine ? 'justify-end' : 'justify-start'}">
+                      <div class="max-w-[80%] px-3.5 py-2 rounded-2xl ${isMine ? 'btn-accent' : 'card border b-theme'}">
+                        <div>${esc(m.text)}</div>
+                        <div class="text-[9px] opacity-75 mt-0.5">${esc(m.time || '')}</div>
                       </div>
                     </div>
                   `;
                 }).join('')}
               </div>
+
+              <form onsubmit="handleSendChatSubmit(event, '${esc(peerUser.username)}')" class="flex gap-2">
+                <input id="chatMsgInput" required placeholder="Nhập tin nhắn..." class="flex-1 px-3.5 py-2.5 alt border b-theme outline-none font-semibold" />
+                <button class="btn-accent px-5 py-2.5 font-extrabold">Gửi</button>
+              </form>
             `}
           </div>
         </div>
       `;
     }
 
-    function renderMessagesTab() {
-      const db = readLocalDB();
-      const friends = state.data.friends || [];
-      const me = String((state.user && state.user.username) || '').trim().toLowerCase();
-      const myProf = (state.data && state.data.profile) || {};
-      const acceptStrangers = myProf.allowStrangerMessages !== false;
-
-      const strangerUsernames = Array.from(new Set(
-        Object.values(db.users || {})
-          .map((rec) => rec && rec.user && String(rec.user.username || '').trim().toLowerCase())
-          .filter((uname) => {
-            if (!uname || uname === me || friends.includes(uname)) return false;
-            const key = getThreadKey(me, uname);
-            const myMsgs = (state.data && state.data.messagesByThread && state.data.messagesByThread[key]) || [];
-            const peerRec = db.users[uname];
-            const peerMsgs = (peerRec && peerRec.data && peerRec.data.messagesByThread && peerRec.data.messagesByThread[key]) || [];
-            return myMsgs.length > 0 || peerMsgs.length > 0;
-          })
-      ));
-
-      const q = String(state.chatSearchQuery || '').trim().toLowerCase();
-      const isStrangerMode = state.chatBoxMode === 'strangers';
-
-      const searchableFriends = q
-        ? friends.filter((uname) => {
-            const fRec = db.users[uname];
-            const fName = String((fRec && fRec.user && fRec.user.name) || '').toLowerCase();
-            return uname.includes(q) || fName.includes(q);
-          })
-        : friends;
-
-      const listPeers = isStrangerMode ? strangerUsernames : searchableFriends;
-      const activePeer =
-        (state.activeChatUsername && listPeers.includes(state.activeChatUsername) ? state.activeChatUsername : null) ||
-        listPeers[0] ||
-        null;
-
-      const activeRec = activePeer ? db.users[activePeer] : null;
-      const activeOnline = activeRec ? getUserOnlineInfo(activeRec.user, activeRec.data) : { online: false, label: 'Offline' };
-      const activeNick = activePeer ? getNicknameForPeer(activePeer) : '';
-      const rawMsgs = activePeer ? getMessagesWithPeer(activePeer) : [];
-      const peerAllowsStranger = activePeer ? canAcceptStrangerMessages(activePeer) : true;
-      const isActiveStranger = activePeer ? isStrangerPeer(activePeer) : false;
-
-      return `
-        <div class="space-y-4 text-xs">
-          <div class="card p-3.5 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex gap-2">
-              <button type="button" onclick="state.chatBoxMode='friends'; state.activeChatUsername=null; render()" class="px-3.5 py-2 rounded-xl font-extrabold ${!isStrangerMode ? 'btn-accent' : 'alt border b-theme'}">
-                💬 Tin nhắn bạn bè (${friends.length})
-              </button>
-              <button type="button" onclick="state.chatBoxMode='strangers'; state.activeChatUsername=null; render()" class="px-3.5 py-2 rounded-xl font-extrabold ${isStrangerMode ? 'btn-accent' : 'alt border b-theme'}">
-                ✉️ Tin nhắn người lạ (${strangerUsernames.length})
-              </button>
-            </div>
-            <label class="flex items-center gap-2 font-bold cursor-pointer">
-              <input type="checkbox" ${acceptStrangers ? 'checked' : ''} onchange="toggleAcceptStrangerMessages(this.checked)" />
-              <span>Nhận tin nhắn từ người lạ</span>
-            </label>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div class="lg:col-span-5 card p-4 space-y-3">
-              <h3 class="font-extrabold text-sm">Danh sách bạn bè</h3>
-              ${!isStrangerMode ? `
-                <input
-                  id="chatFriendSearch"
-                  value="${esc(state.chatSearchQuery)}"
-                  oninput="state.chatSearchQuery=this.value; render()"
-                  placeholder="Tìm bạn bè đã kết bạn..."
-                  class="w-full px-3 py-2 alt border b-theme outline-none font-semibold"
-                />
-              ` : `
-                <div class="text-[11px] muted">Hiển thị riêng các cuộc trò chuyện với người lạ (không chung với tin nhắn bạn bè).</div>
-              `}
-
-              ${!acceptStrangers && isStrangerMode ? `
-                <div class="p-4 alt border b-theme text-center muted">Bạn đang tắt chế độ nhận tin nhắn từ người lạ.</div>
-              ` : listPeers.length === 0 ? `
-                <div class="p-4 alt border b-theme text-center muted">
-                  ${isStrangerMode ? 'Chưa có tin nhắn người lạ nào.' : 'Không tìm thấy bạn bè phù hợp.'}
-                </div>
-              ` : `
-                <div class="space-y-2 max-h-80 overflow-y-auto">
-                  ${listPeers.map((uname) => {
-                    const pRec = db.users[uname];
-                    const selected = activePeer === uname;
-                    return `
-                      <button type="button" onclick="state.activeChatUsername='${esc(uname)}'; render()" class="w-full p-3 rounded-xl text-left border b-theme flex items-center justify-between gap-2 ${selected ? 'btn-accent' : 'alt'}">
-                        <div class="min-w-0">
-                          <div class="font-extrabold truncate">${esc((pRec && pRec.user && pRec.user.name) || uname)}</div>
-                          <div class="text-[11px] truncate ${selected ? 'opacity-90' : 'muted'}">@${esc(uname)}</div>
-                        </div>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              `}
-            </div>
-
-            <div class="lg:col-span-7 card p-5 space-y-3">
-              ${!activePeer || (!acceptStrangers && isStrangerMode) ? `
-                <div class="py-16 text-center muted">Chọn một cuộc trò chuyện bên trái để nhắn tin.</div>
-              ` : `
-                <div class="p-3 alt border b-theme flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div class="font-extrabold text-sm">
-                      ${esc((activeRec && activeRec.user && activeRec.user.name) || activePeer)}
-                      ${activeNick ? `<span class="accent-text">(${esc(activeNick)})</span>` : ''}
-                    </div>
-                    <div class="text-[11px] muted">@${esc(activePeer)} · ${isStrangerMode ? 'Mục tin nhắn người lạ' : 'Tin nhắn bạn bè'}</div>
-                  </div>
-                  <div class="px-3 py-1 rounded-full border b-theme text-xs font-extrabold ${activeOnline.online ? 'text-emerald-600' : 'muted'}">
-                    ${activeOnline.online ? '🟢' : '⚪'} ${activeOnline.label}
-                  </div>
-                </div>
-
-                <div class="flex flex-col sm:flex-row gap-2">
-                  <input id="peerNicknameInput" value="${esc(activeNick)}" placeholder="Đổi biệt danh cho @${esc(activePeer)}..." class="flex-1 px-3 py-2 alt border b-theme outline-none font-semibold" />
-                  <button type="button" onclick="savePeerNickname('${esc(activePeer)}')" class="px-3.5 py-2 alt border b-theme font-extrabold">🏷️ Đổi biệt danh</button>
-                </div>
-
-                <div class="p-3.5 alt border b-theme h-64 overflow-y-auto space-y-2">
-                  ${rawMsgs.length === 0 ? `
-                    <div class="h-full flex items-center justify-center muted text-center">Chưa có tin nhắn nào. Hãy gửi tin nhắn đầu tiên!</div>
-                  ` : rawMsgs.map((m) => {
-                    const isMine = String(m.sender || '').toLowerCase() === me;
-                    return `
-                      <div class="flex ${isMine ? 'justify-end' : 'justify-start'}">
-                        <div class="max-w-[80%] px-3.5 py-2 rounded-2xl ${isMine ? 'btn-accent' : 'bg-white text-slate-900 border b-theme'}">
-                          <div class="text-[10px] opacity-75 font-bold mb-0.5">${isMine ? 'Bạn' : esc(m.senderName || m.sender)} · ${esc(m.time || '')}</div>
-                          <div class="whitespace-pre-line">${esc(m.text)}</div>
-                        </div>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-
-                ${(isActiveStranger && !peerAllowsStranger) ? `
-                  <div class="p-3 alt border b-theme text-center muted">Tài khoản này không nhận tin nhắn từ người lạ.</div>
-                ` : `
-                  <form onsubmit="handleSendChatSubmit(event, '${esc(activePeer)}')" class="flex gap-2">
-                    <input id="chatMessageInput" required placeholder="Nhập tin nhắn..." class="flex-1 px-3.5 py-2.5 alt border b-theme outline-none font-semibold" />
-                    <button class="btn-accent px-4 py-2.5 font-extrabold">Gửi</button>
-                  </form>
-                `}
-              `}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    function toggleAcceptStrangerMessages(checked) {
-      state.data.profile = {
-        ...(state.data.profile || {}),
-        allowStrangerMessages: Boolean(checked),
-      };
-      persistModule('profile');
-      render();
-      showToast(checked ? 'Đã bật nhận tin nhắn người lạ (hiển thị mục riêng).' : 'Đã tắt nhận tin nhắn người lạ.');
-    }
-
-    function openChatWithPeer(targetUsername) {
-      const clean = String(targetUsername || '').trim().toLowerCase();
-      if (!clean) return;
-      state.activeChatUsername = clean;
-      state.chatBoxMode = isStrangerPeer(clean) ? 'strangers' : 'friends';
-      state.tab = 'messages';
-      render();
-    }
-
-    function savePeerNickname(targetUsername) {
-      const inp = document.getElementById('peerNicknameInput');
-      const nick = inp ? inp.value.trim() : '';
-      setNicknameForPeer(targetUsername, nick);
-      showToast(nick ? `Đã đổi biệt danh cho @${targetUsername} thành "${nick}".` : `Đã xóa biệt danh của @${targetUsername}.`);
-    }
-
-    function handleSendChatSubmit(e, targetUsername) {
+    function handleSendChatSubmit(e, peerUsername) {
       e.preventDefault();
-      const inp = document.getElementById('chatMessageInput');
-      const text = inp ? inp.value.trim() : '';
-      if (!text) return;
-      sendMessageToPeer(targetUsername, text);
+      const inp = document.getElementById('chatMsgInput');
+      const txt = inp ? inp.value.trim() : '';
+      if (!txt) return;
+      sendMessageToPeer(peerUsername, txt);
       if (inp) inp.value = '';
       render();
     }
 
-    function sendFriendRequest(targetUsername) {
-      const clean = String(targetUsername || '').trim().toLowerCase();
-      if (!clean || clean === state.user.username) return;
-      const friends = state.data.friends || [];
-      if (friends.includes(clean)) return showToast(`@${clean} đã là bạn bè của bạn!`);
-      if (!isSoleAdminUser(state.user) && friends.length >= 500) {
-        return showToast('Tài khoản của bạn đã đạt giới hạn tối đa 500 bạn bè!');
-      }
-
-      const outList = state.data.friendRequestsOut || [];
-      if (!outList.includes(clean)) {
-        state.data.friendRequestsOut = [...outList, clean];
-        persistModule('friendRequestsOut');
-      }
-
-      const db = readLocalDB();
-      if (db.users[clean]) {
-        db.users[clean].data = db.users[clean].data || createBlankUserData(db.users[clean].user);
-        const targetIn = db.users[clean].data.friendRequestsIn || [];
-        if (!targetIn.includes(state.user.username)) {
-          db.users[clean].data.friendRequestsIn = [...targetIn, state.user.username];
-          writeLocalDB(db);
-        }
-      }
-      render();
-      showToast(`Đã gửi lời mời kết bạn tới @${clean}!`);
-    }
-
-    function acceptFriendRequest(fromUsername) {
-      const clean = String(fromUsername || '').trim().toLowerCase();
-      const curFriends = state.data.friends || [];
-      if (!curFriends.includes(clean) && !isSoleAdminUser(state.user) && curFriends.length >= 500) {
-        return showToast('Bạn đã đạt giới hạn tối đa 500 bạn bè, không thể chấp nhận thêm!');
-      }
-      const db = readLocalDB();
-      if (db.users[clean]) {
-        const theirUser = db.users[clean].user || {};
-        const theirFriends = (db.users[clean].data && db.users[clean].data.friends) || [];
-        if (!theirFriends.includes(state.user.username) && !isSoleAdminUser(theirUser) && theirFriends.length >= 500) {
-          return showToast(`Tài khoản @${clean} đã đạt giới hạn 500 bạn bè!`);
-        }
-      }
-
-      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => x !== clean);
-      if (!curFriends.includes(clean)) state.data.friends = [...curFriends, clean];
-      persistModule('friendRequestsIn');
-      persistModule('friends');
-
-      if (db.users[clean]) {
-        db.users[clean].data = db.users[clean].data || createBlankUserData(db.users[clean].user);
-        const theirFriends = db.users[clean].data.friends || [];
-        if (!theirFriends.includes(state.user.username)) {
-          db.users[clean].data.friends = [...theirFriends, state.user.username];
-        }
-        db.users[clean].data.friendRequestsOut = (db.users[clean].data.friendRequestsOut || []).filter((x) => x !== state.user.username);
-        writeLocalDB(db);
-      }
-      render();
-      showToast(`🎉 Bạn và @${clean} đã trở thành bạn bè!`);
-    }
-
-    function declineFriendRequest(fromUsername) {
-      const clean = String(fromUsername || '').trim().toLowerCase();
-      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => x !== clean);
-      persistModule('friendRequestsIn');
-      render();
-      showToast(`Đã từ chối lời mời kết bạn từ @${clean}.`);
-    }
-
+    // =========================================================================
+    // THÓI QUEN, LỊCH HỌC & ĐỒNG HỒ TẬP TRUNG
+    // =========================================================================
     function renderHabitsTab() {
       const t = todayStr();
       const week = getWeekDates();
@@ -2441,12 +2130,12 @@
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div class="lg:col-span-7 space-y-4">
             <div class="card p-5 space-y-4">
-              <h3 class="font-extrabold text-sm">✅ Thói quen hằng ngày</h3>
+              <h3 class="font-extrabold text-sm">✅ Theo dõi thói quen hằng ngày</h3>
               <form onsubmit="addHabitSubmit(event)" class="flex flex-col sm:flex-row gap-2 text-xs">
                 <select id="hIcon" class="px-3 py-2.5 alt border b-theme outline-none text-base">
                   ${HABIT_ICONS.map((ic) => `<option>${ic}</option>`).join('')}
                 </select>
-                <input id="hTitle" required placeholder="Tạo thói quen mới (VD: Đọc sách 20 phút)..." class="flex-1 px-3.5 py-2.5 alt border b-theme outline-none font-semibold" />
+                <input id="hTitle" required placeholder="Tạo thói quen mới (VD: Đọc 20 trang sách)..." class="flex-1 px-3.5 py-2.5 alt border b-theme outline-none font-semibold" />
                 <button class="btn-accent px-4 py-2.5 font-extrabold">+ Thêm</button>
               </form>
 
@@ -2461,7 +2150,7 @@
                   </thead>
                   <tbody>
                     ${(state.data.habits || []).length === 0 ? `
-                      <tr><td colspan="9" class="py-6 text-center muted">Chưa có thói quen nào. Hãy tạo thói quen mới ở trên.</td></tr>
+                      <tr><td colspan="9" class="py-6 text-center muted">Chưa có thói quen nào. Hãy tạo thói quen ở phía trên!</td></tr>
                     ` : (state.data.habits || []).map((h) => `
                       <tr class="border-b b-theme">
                         <td class="py-2.5 pr-2 font-bold whitespace-nowrap">${esc(h.icon || '✨')} ${esc(h.title)}</td>
@@ -2483,7 +2172,7 @@
                   </tbody>
                 </table>
               </div>
-              <div class="text-xs muted">Ngày hiện tại: ${fmtVN(t)}.</div>
+              <div class="text-xs muted">Hôm nay (${fmtVN(t)}): bấm ô ngày tương ứng để đánh dấu Đã làm / Chưa làm.</div>
             </div>
 
             <div class="card p-5 space-y-3">
@@ -2511,7 +2200,7 @@
           </div>
 
           <div class="lg:col-span-5 card p-5 space-y-4 h-fit">
-            <h3 class="font-extrabold text-sm">⏱️ Đồng hồ &amp; Thời gian học</h3>
+            <h3 class="font-extrabold text-sm">⏱️ Đồng hồ &amp; Ghi nhận thời gian học</h3>
             <div class="p-5 alt text-center space-y-3">
               <div id="pomoDisplay" class="text-4xl font-extrabold tracking-wider accent-text">${pomoMin}:${pomoSec}</div>
               <div class="flex justify-center gap-2 text-xs font-bold">
@@ -2524,12 +2213,12 @@
               </div>
             </div>
             <form onsubmit="addStudySessionSubmit(event)" class="space-y-2 text-xs">
-              <div class="font-bold">Ghi nhận thời gian học (phút):</div>
+              <div class="font-bold">Ghi nhận nhanh thời gian học:</div>
               <div class="grid grid-cols-3 gap-2">
                 <input id="ssSubj" required placeholder="Môn / Nội dung" class="col-span-2 px-3 py-2 alt border b-theme outline-none" />
                 <input id="ssMin" type="number" min="5" max="480" value="30" required class="px-3 py-2 alt border b-theme outline-none font-bold" />
               </div>
-              <button class="w-full py-2.5 alt border b-theme font-extrabold hover:bg-black/5">+ Lưu thời gian học</button>
+              <button class="w-full py-2.5 alt border b-theme font-extrabold hover:bg-black/5">+ Lưu thời gian học (phút)</button>
             </form>
           </div>
         </div>
@@ -2538,24 +2227,29 @@
 
     function addHabitSubmit(e) {
       e.preventDefault();
-      const icon = document.getElementById('hIcon').value;
+      const icon = document.getElementById('hIcon').value || '✨';
       const title = document.getElementById('hTitle').value.trim();
       if (!title) return;
-      state.data.habits = [...(state.data.habits || []), { id: 'h_' + Date.now(), icon, title, doneDates: [] }];
+      state.data.habits = [{ id: 'hab_' + Date.now(), icon, title, doneDates: [] }, ...(state.data.habits || [])];
       persistModule('habits');
       render();
       showToast('Đã thêm thói quen mới!');
     }
 
-    function toggleHabitDate(id, iso) {
+    function toggleHabitDate(id, isoDate) {
+      let gained = 0;
       state.data.habits = (state.data.habits || []).map((h) => {
         if (h.id !== id) return h;
-        const set = new Set(h.doneDates || []);
-        if (set.has(iso)) set.delete(iso);
-        else set.add(iso);
-        return { ...h, doneDates: Array.from(set) };
+        const dates = h.doneDates || [];
+        const exists = dates.includes(isoDate);
+        if (!exists && isoDate === todayStr()) gained = 10;
+        return {
+          ...h,
+          doneDates: exists ? dates.filter((d) => d !== isoDate) : [...dates, isoDate],
+        };
       });
       persistModule('habits');
+      if (gained > 0) recordDailyExpGain(gained);
       render();
     }
 
@@ -2573,7 +2267,7 @@
       state.data.studySchedule = [{ id: 'sch_' + Date.now(), date: todayStr(), time, subject, done: false }, ...(state.data.studySchedule || [])];
       persistModule('studySchedule');
       render();
-      showToast('Đã thêm lịch học!');
+      showToast('Đã thêm lịch học mới!');
     }
 
     function toggleScheduleDone(id) {
@@ -2591,156 +2285,121 @@
     function addStudySessionSubmit(e) {
       e.preventDefault();
       const subject = document.getElementById('ssSubj').value.trim();
-      const minutes = Number(document.getElementById('ssMin').value) || 0;
-      if (!subject || minutes <= 0) return;
+      const minutes = Math.max(1, Number(document.getElementById('ssMin').value) || 25);
       state.data.studySessions = [{ id: 'ss_' + Date.now(), date: todayStr(), subject, minutes }, ...(state.data.studySessions || [])];
       persistModule('studySessions');
+      const expAdd = Math.floor(minutes / 10) * 5;
+      if (expAdd > 0) recordDailyExpGain(expAdd);
       render();
-      showToast(`Đã lưu ${minutes} phút học!`);
+      showToast(`Đã ghi nhận ${minutes} phút học (${subject})!`);
     }
 
-    setInterval(() => {
-      if (!state.pomoRunning) return;
-      if (state.pomoSec > 0) {
-        state.pomoSec--;
-        const el = document.getElementById('pomoDisplay');
-        if (el) {
-          const m = String(Math.floor(state.pomoSec / 60)).padStart(2, '0');
-          const s = String(state.pomoSec % 60).padStart(2, '0');
-          el.textContent = `${m}:${s}`;
-        }
-      } else {
-        state.pomoRunning = false;
-        state.data.studySessions = [{ id: 'ss_' + Date.now(), date: todayStr(), subject: 'Phiên tập trung 25p', minutes: 25 }, ...(state.data.studySessions || [])];
-        persistModule('studySessions');
-        render();
-        showToast('🎉 Hoàn thành phiên học 25 phút (+25 phút học)!');
-      }
-    }, 1000);
-
+    // =========================================================================
+    // CẢM XÚC & GHI CHÚ
+    // =========================================================================
     function renderMoodTab() {
       const logs = state.data.moodLogs || [];
       return `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div class="lg:col-span-7 card p-5 space-y-4">
-            <h3 class="font-extrabold text-sm">🌈 Ghi nhận cảm xúc hôm nay</h3>
-            <div class="space-y-3 text-xs">
-              ${EMOTION_GROUPS.map((g) => `
-                <div class="space-y-1.5">
-                  <div class="font-bold muted">${g.group}</div>
-                  <div class="flex flex-wrap gap-1.5">
-                    ${g.items.map((em) => {
-                      const active = state.selectedEmotions.includes(em);
-                      return `<button type="button" onclick="toggleEmotion('${esc(em)}')" class="px-3 py-1.5 rounded-xl font-bold ${active ? 'btn-accent' : 'alt border b-theme'}">${em}</button>`;
-                    }).join('')}
-                  </div>
-                </div>
-              `).join('')}
-
-              <div class="space-y-1.5">
-                <div class="font-bold muted">Cảm giác cơ thể</div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+          <form onsubmit="saveMoodLogSubmit(event)" class="lg:col-span-6 card p-5 space-y-3 h-fit">
+            <h3 class="font-extrabold text-sm">🌈 Ghi nhận cảm xúc &amp; năng lượng</h3>
+            ${EMOTION_GROUPS.map((g) => `
+              <div class="space-y-1">
+                <div class="font-bold muted">${esc(g.group)}</div>
                 <div class="flex flex-wrap gap-1.5">
-                  ${BODY_SENSATIONS.map((b) => {
-                    const active = state.selectedBody.includes(b);
-                    return `<button type="button" onclick="toggleBody('${esc(b)}')" class="px-3 py-1.5 rounded-xl font-bold ${active ? 'btn-accent' : 'alt border b-theme'}">${b}</button>`;
+                  ${g.items.map((item) => {
+                    const active = (state.selectedEmotions || []).includes(item);
+                    return `<button type="button" onclick="toggleEmotionTag('${esc(item)}')" class="px-3 py-1.5 rounded-xl font-bold ${active ? 'btn-accent' : 'alt border b-theme'}">${esc(item)}</button>`;
                   }).join('')}
                 </div>
               </div>
+            `).join('')}
 
-              <div>
-                <div class="flex justify-between font-bold mb-1">
-                  <span>Mức độ cảm xúc</span>
-                  <span class="accent-text">${state.moodIntensity}/5</span>
-                </div>
-                <input type="range" min="1" max="5" value="${state.moodIntensity}" oninput="state.moodIntensity=Number(this.value); render()" class="w-full" />
+            <div class="space-y-1">
+              <div class="font-bold muted">Cảm giác cơ thể</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${BODY_SENSATIONS.map((b) => {
+                  const active = (state.selectedBody || []).includes(b);
+                  return `<button type="button" onclick="toggleBodyTag('${esc(b)}')" class="px-3 py-1.5 rounded-xl font-bold ${active ? 'btn-accent' : 'alt border b-theme'}">${esc(b)}</button>`;
+                }).join('')}
               </div>
-
-              <textarea id="moodNote" rows="2" placeholder="Viết vài dòng chia sẻ thêm (nếu muốn)..." class="w-full p-3 alt border b-theme outline-none"></textarea>
-              <button onclick="saveMoodLog()" class="btn-accent px-5 py-2.5 font-extrabold">Lưu cảm xúc</button>
             </div>
-          </div>
 
-          <div class="lg:col-span-5 card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">📖 Nhật ký cảm xúc gần đây</h3>
-            <div class="space-y-2 max-h-96 overflow-y-auto text-xs">
-              ${logs.length === 0 ? `<div class="muted text-center py-8">Chưa có lượt ghi nhận nào.</div>` : logs.map((m) => `
-                <div class="p-3.5 alt border b-theme space-y-1">
-                  <div class="flex justify-between font-bold">
-                    <span>${esc((m.emotions || []).join(', ') || 'Cảm xúc')}</span>
-                    <span class="accent-text">${m.intensity}/5</span>
-                  </div>
-                  ${m.body && m.body.length ? `<div class="text-[11px] muted">Cơ thể: ${esc(m.body.join(', '))}</div>` : ''}
-                  ${m.note ? `<div class="pt-1">${esc(m.note)}</div>` : ''}
-                  <div class="text-[10px] muted">${fmtVN(m.date)}</div>
+            <div>
+              <label class="block font-bold mb-1">Ghi chú thêm (tùy chọn)</label>
+              <textarea id="moodNote" rows="2" placeholder="Điều gì làm bạn thấy như vậy hôm nay?" class="w-full p-2.5 alt border b-theme outline-none"></textarea>
+            </div>
+            <button class="btn-accent px-5 py-2.5 font-extrabold">Lưu nhật ký cảm xúc</button>
+          </form>
+
+          <div class="lg:col-span-6 card p-5 space-y-2.5">
+            <h3 class="font-extrabold text-sm">🗂️ Lịch sử cảm xúc (${logs.length})</h3>
+            ${logs.length === 0 ? `<div class="p-6 alt border b-theme text-center muted">Chưa có bản ghi cảm xúc nào.</div>` : logs.map((l) => `
+              <div class="p-3.5 alt border b-theme space-y-1">
+                <div class="flex justify-between font-bold">
+                  <span class="accent-text">${esc((l.emotions || []).join(', ') || 'Cảm xúc')}</span>
+                  <span class="muted text-[11px]">${fmtVN(l.date)}</span>
                 </div>
-              `).join('')}
-            </div>
+                ${(l.body || []).length ? `<div class="text-[11px] muted">Cơ thể: ${esc(l.body.join(', '))}</div>` : ''}
+                ${l.note ? `<div>${esc(l.note)}</div>` : ''}
+              </div>
+            `).join('')}
           </div>
         </div>
       `;
     }
 
-    function toggleEmotion(em) {
-      state.selectedEmotions = state.selectedEmotions.includes(em)
-        ? state.selectedEmotions.filter((x) => x !== em)
-        : [...state.selectedEmotions, em];
+    function toggleEmotionTag(tag) {
+      const list = state.selectedEmotions || [];
+      state.selectedEmotions = list.includes(tag) ? list.filter((x) => x !== tag) : [...list, tag];
       render();
     }
 
-    function toggleBody(b) {
-      state.selectedBody = state.selectedBody.includes(b)
-        ? state.selectedBody.filter((x) => x !== b)
-        : [...state.selectedBody, b];
+    function toggleBodyTag(tag) {
+      const list = state.selectedBody || [];
+      state.selectedBody = list.includes(tag) ? list.filter((x) => x !== tag) : [...list, tag];
       render();
     }
 
-    function saveMoodLog() {
-      const note = (document.getElementById('moodNote') && document.getElementById('moodNote').value.trim()) || '';
-      if (!state.selectedEmotions.length && !note) {
-        return showToast('Hãy chọn ít nhất 1 cảm xúc hoặc viết ghi chú.');
+    function saveMoodLogSubmit(e) {
+      e.preventDefault();
+      const note = document.getElementById('moodNote').value.trim();
+      if (!(state.selectedEmotions || []).length && !note) {
+        return showToast('Hãy chọn ít nhất 1 cảm xúc hoặc nhập ghi chú.');
       }
       state.data.moodLogs = [
-        {
-          id: 'm_' + Date.now(),
-          date: todayStr(),
-          emotions: [...state.selectedEmotions],
-          body: [...state.selectedBody],
-          intensity: state.moodIntensity,
-          note,
-        },
+        { id: 'mood_' + Date.now(), date: todayStr(), emotions: [...(state.selectedEmotions || [])], body: [...(state.selectedBody || [])], note },
         ...(state.data.moodLogs || []),
       ];
       state.selectedEmotions = [];
       state.selectedBody = [];
-      state.moodIntensity = 3;
       persistModule('moodLogs');
       render();
-      showToast('Đã lưu cảm xúc hôm nay!');
+      showToast('🌈 Đã lưu cảm xúc hôm nay!');
     }
 
     function renderNotesTab() {
       const notes = state.data.notes || [];
       return `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <form onsubmit="addNoteSubmit(event)" class="lg:col-span-5 card p-5 space-y-3 text-xs h-fit">
-            <h3 class="font-extrabold text-sm">✍️ Tạo ghi chú mới</h3>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+          <form onsubmit="addNoteSubmit(event)" class="lg:col-span-5 card p-5 space-y-3 h-fit">
+            <h3 class="font-extrabold text-sm">📓 Tạo ghi chú mới</h3>
             <input id="noteTitle" required placeholder="Tiêu đề ghi chú *" class="w-full px-3.5 py-2.5 alt border b-theme outline-none font-bold" />
-            <input id="noteTag" placeholder="Nhãn (VD: Học tập, Ý tưởng...)" class="w-full px-3.5 py-2.5 alt border b-theme outline-none" />
-            <textarea id="noteContent" rows="5" required placeholder="Nội dung ghi chú..." class="w-full p-3.5 alt border b-theme outline-none"></textarea>
+            <input id="noteTag" placeholder="Nhãn / Môn học (VD: Toán, Ý tưởng)" class="w-full px-3.5 py-2 alt border b-theme outline-none" />
+            <textarea id="noteContent" rows="5" required placeholder="Nội dung ghi chú..." class="w-full p-3 alt border b-theme outline-none"></textarea>
             <button class="w-full btn-accent py-2.5 font-extrabold">+ Lưu ghi chú</button>
           </form>
 
-          <div class="lg:col-span-7 space-y-3">
-            ${notes.length === 0 ? `<div class="card p-8 text-center text-xs muted">Chưa có ghi chú nào.</div>` : notes.map((n) => `
-              <div class="card p-4 space-y-2 text-xs">
-                <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <div class="font-extrabold text-sm">${esc(n.title)}</div>
-                    <div class="text-[11px] muted">${fmtVN(n.date)} ${n.tag ? `· <span class="accent-text font-bold">#${esc(n.tag)}</span>` : ''}</div>
-                  </div>
+          <div class="lg:col-span-7 card p-5 space-y-2.5">
+            <h3 class="font-extrabold text-sm">📚 Danh sách ghi chú (${notes.length})</h3>
+            ${notes.length === 0 ? `<div class="p-6 alt border b-theme text-center muted">Chưa có ghi chú nào.</div>` : notes.map((n) => `
+              <div class="p-3.5 alt border b-theme space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="font-extrabold text-sm">${esc(n.title)}</div>
                   <button onclick="deleteNote('${esc(n.id)}')" class="text-red-600 font-bold hover:underline">Xóa</button>
                 </div>
-                <div class="whitespace-pre-line leading-relaxed pt-1">${esc(n.content)}</div>
+                <div class="text-[11px] muted">${fmtVN(n.date)} ${n.tag ? '· ' + esc(n.tag) : ''}</div>
+                <div class="whitespace-pre-line leading-relaxed">${esc(n.content)}</div>
               </div>
             `).join('')}
           </div>
@@ -2754,10 +2413,10 @@
       const tag = document.getElementById('noteTag').value.trim();
       const content = document.getElementById('noteContent').value.trim();
       if (!title || !content) return;
-      state.data.notes = [{ id: 'n_' + Date.now(), title, tag, date: todayStr(), content }, ...(state.data.notes || [])];
+      state.data.notes = [{ id: 'note_' + Date.now(), title, tag, date: todayStr(), content }, ...(state.data.notes || [])];
       persistModule('notes');
       render();
-      showToast('Đã lưu ghi chú!');
+      showToast('📓 Đã lưu ghi chú mới!');
     }
 
     function deleteNote(id) {
@@ -2766,208 +2425,155 @@
       render();
     }
 
+    // =========================================================================
+    // LỚP HỌC, GIA SƯ / GIÁO VIÊN & ĐIỂM DANH
+    // =========================================================================
     function renderClassesTab() {
+      const classes = state.classes || [];
       const canCreate = canAutoCreateClass(state.user);
-      const by = getBirthYear(state.user);
-      const quota = Number(state.data.approvedClassQuota || 0);
       const myClassReqs = state.data.classRequests || [];
-      const selected = (state.classes || []).find((c) => c.classId === state.selectedClassId) || (state.classes && state.classes[0]) || null;
+      const quota = Number(state.data.approvedClassQuota || 0);
 
       return `
-        <div class="space-y-4">
+        <div class="space-y-4 text-xs">
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="card p-5 space-y-3 text-xs">
-              <h3 class="font-extrabold text-sm">🔑 Vào lớp học bằng mã mời</h3>
-              <form onsubmit="joinClassSubmit(event)" class="space-y-3">
-                <div>
-                  <label class="block font-bold mb-1">Nhập mã lớp (6 ký tự)</label>
-                  <input id="joinCodeInput" oninput="handleJoinCodeTyping(this.value)" required maxlength="8" placeholder="VD: K8A29L" class="w-full px-3.5 py-2.5 alt border b-theme outline-none font-extrabold uppercase tracking-wider" />
-                </div>
-                <div id="joinRoleBox" class="hidden space-y-1.5">
-                  <label class="block font-bold">Chọn vai trò khi vào lớp này:</label>
-                  <select id="joinRoleSelect" class="w-full px-3.5 py-2.5 alt border b-theme outline-none font-bold">
-                    <option value="Học sinh">🎒 Học sinh</option>
-                    <option value="Sinh viên">🎓 Sinh viên</option>
+            <div class="card p-5 space-y-3">
+              <h3 class="font-extrabold text-sm">🎒 Tham gia lớp học bằng mã mời</h3>
+              <form onsubmit="joinClassSubmit(event)" class="space-y-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input id="joinCode" required placeholder="Mã lớp (6 ký tự) *" class="sm:col-span-2 px-3.5 py-2.5 alt border b-theme outline-none font-extrabold uppercase" />
+                  <select id="joinRole" class="px-3 py-2.5 alt border b-theme outline-none font-bold">
+                    <option value="Học sinh">Học sinh</option>
+                    <option value="Sinh viên">Sinh viên</option>
                   </select>
                 </div>
-                <button class="btn-accent px-4 py-2.5 font-extrabold">Vào lớp</button>
+                <button class="btn-accent px-5 py-2.5 font-extrabold">Tham gia lớp ngay</button>
               </form>
             </div>
 
-            <div class="card p-5 space-y-3 text-xs">
-              <h3 class="font-extrabold text-sm">👩‍🏫 Tạo lớp học (Dành cho Gia sư &amp; Giáo viên)</h3>
+            <div class="card p-5 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-extrabold text-sm">🧑‍🏫 Tạo lớp học (Gia sư / Giáo viên)</h3>
+                ${quota > 0 ? `<span class="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-bold">Còn ${quota} lượt tạo lớp được duyệt</span>` : ''}
+              </div>
+
               ${canCreate ? `
-                ${quota > 0 && !(by >= 1900 && by <= 2008) ? `<div class="p-2.5 alt border b-theme font-bold text-emerald-600">✓ Bạn đang có <strong>${quota}</strong> lượt tạo lớp Gia sư được Admin cấp (mỗi lần yêu cầu được duyệt chỉ tạo 1 lớp).</div>` : ''}
-                <form onsubmit="createClassSubmit(event)" class="space-y-2.5">
+                <form onsubmit="createClassSubmit(event)" class="space-y-2">
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input id="cName" required placeholder="Tên lớp *" class="px-3 py-2 alt border b-theme outline-none font-semibold" />
-                    <input id="cSubj" placeholder="Môn học (Toán, Văn, Anh...)" class="px-3 py-2 alt border b-theme outline-none" />
+                    <input id="cName" required placeholder="Tên lớp *" class="px-3 py-2 alt border b-theme outline-none font-bold" />
+                    <input id="cSubj" placeholder="Môn học (Toán, Anh...)" class="px-3 py-2 alt border b-theme outline-none" />
                   </div>
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    ${(by >= 1900 && by <= 2008) ? `
-                      <select id="cRole" class="px-3 py-2 alt border b-theme outline-none font-bold">
-                        <option value="Gia sư">🧑‍🏫 Gia sư</option>
-                        <option value="Giáo viên">👩‍🏫 Giáo viên</option>
-                      </select>
-                    ` : `
-                      <input id="cRole" value="Gia sư" readonly class="px-3 py-2 alt border b-theme outline-none font-bold opacity-85 cursor-not-allowed" title="Tài khoản được duyệt chỉ mở tạo lớp với vai trò Gia sư" />
-                    `}
-                    <input id="cFee" type="number" min="0" value="200000" placeholder="Học phí/buổi (VNĐ)" class="px-3 py-2 alt border b-theme outline-none font-bold" />
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select id="cRole" class="px-3 py-2 alt border b-theme outline-none font-bold">
+                      <option value="Gia sư">Gia sư</option>
+                      <option value="Giáo viên">Giáo viên</option>
+                    </select>
+                    <input id="cFee" type="number" min="0" value="200000" placeholder="Học phí/buổi" class="px-3 py-2 alt border b-theme outline-none font-bold" />
+                    <input id="cSch" placeholder="Lịch học (T3-T5)" class="px-3 py-2 alt border b-theme outline-none" />
                   </div>
-                  <input id="cSch" placeholder="Lịch học (VD: T3 - T5 · 19:30)" class="w-full px-3 py-2 alt border b-theme outline-none" />
-                  <button class="btn-accent px-4 py-2.5 font-extrabold">+ Tạo lớp mới</button>
+                  <button class="btn-accent px-5 py-2.5 font-extrabold">+ Tạo lớp học mới</button>
                 </form>
               ` : `
-                <form onsubmit="requestOpenClassCreationSubmit(event)" class="p-3.5 alt border b-theme space-y-2.5">
-                  <div class="font-bold">Yêu cầu tính năng mở lớp với vai trò <strong>Gia sư</strong> (mỗi lần yêu cầu chỉ tạo được 1 lớp; bạn có thể gửi yêu cầu nhiều lần).</div>
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input id="reqClassBirthYear" type="number" readonly disabled value="${esc(by || '')}" placeholder="Năm sinh tài khoản" class="px-3 py-2 bg-white text-slate-900 rounded-xl border b-theme outline-none font-bold opacity-80 cursor-not-allowed" title="Tự động lấy theo năm sinh đăng ký tài khoản" />
-                    <input id="reqClassRole" value="Gia sư" readonly disabled class="px-3 py-2 bg-white text-slate-900 rounded-xl border b-theme outline-none font-bold opacity-80 cursor-not-allowed" title="Chỉ được yêu cầu mở tạo lớp với vai trò Gia sư" />
-                  </div>
-                  <textarea id="reqClassReason" rows="2" required placeholder="Nhập lý do bạn cần mở tạo lớp Gia sư (1 lớp cho lần yêu cầu này)..." class="w-full p-2.5 bg-white text-slate-900 rounded-xl border b-theme outline-none"></textarea>
-                  <button class="btn-accent px-4 py-2 font-extrabold">Gửi yêu cầu mở tạo lớp Gia sư</button>
-                  ${state.classReqSubmittedNotice ? `
-                    <div class="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 font-bold text-amber-800 dark:text-amber-300">
-                      ${esc(state.classReqSubmittedNotice)}
-                    </div>
-                  ` : ''}
-                </form>
-              `}
-
-              ${myClassReqs.length > 0 ? `
-                <div class="space-y-1.5 pt-1">
-                  <div class="font-bold muted">Lịch sử yêu cầu mở lớp của bạn:</div>
+                <div class="p-3.5 alt border b-theme space-y-2">
+                  <div class="muted">Tài khoản năm sinh từ 2009 trở xuống cần gửi yêu cầu để Admin cấp quyền mở tạo 1 lớp Gia sư.</div>
+                  <form onsubmit="requestOpenClassSubmit(event)" class="space-y-2">
+                    <input id="classReqReason" required placeholder="Nhập lý do mở lớp gia sư (VD: Kèm Toán cho em học sinh lớp 6)..." class="w-full px-3 py-2 alt border b-theme outline-none" />
+                    <button class="btn-accent px-4 py-2 font-extrabold">📨 Gửi yêu cầu mở tạo 1 lớp tới Admin</button>
+                  </form>
+                  ${state.classReqSubmittedNotice ? `<div class="text-emerald-600 font-bold">${esc(state.classReqSubmittedNotice)}</div>` : ''}
                   ${myClassReqs.map((r) => `
-                    <div class="p-2.5 alt border b-theme space-y-1">
-                      <div class="flex justify-between font-bold">
-                        <span>NS: ${esc(r.birthYear)} · Vai trò: ${esc(r.roleType || 'Gia sư')} · 1 lớp</span>
-                        <span>${r.status === 'approved' ? '✅ Đã duyệt' : r.status === 'rejected' ? '❌ Từ chối' : '⏳ Chờ duyệt'}</span>
-                      </div>
-                      <div class="muted">Lý do: ${esc(r.reason)}</div>
-                      ${r.adminMessage ? `<div class="font-bold ${r.status === 'approved' ? 'text-emerald-600' : 'text-red-600'}">${esc(r.adminMessage)}</div>` : ''}
+                    <div class="p-2 bg-white/60 dark:bg-slate-900/30 rounded-xl border b-theme flex justify-between">
+                      <span>${esc(r.reason)}</span>
+                      <span class="font-bold">${r.status === 'approved' ? '✅ Đã cấp 1 lớp' : r.status === 'rejected' ? '❌ Từ chối' : '⏳ Chờ duyệt'}</span>
                     </div>
                   `).join('')}
                 </div>
-              ` : ''}
+              `}
             </div>
           </div>
 
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div class="lg:col-span-5 card p-4 space-y-2 text-xs">
-              <h4 class="font-extrabold text-sm px-1">Danh sách lớp của bạn (${(state.classes || []).length})</h4>
-              ${(state.classes || []).length === 0 ? `<div class="muted text-center py-6">Bạn chưa tạo hoặc tham gia lớp nào.</div>` : (state.classes || []).map((c) => {
-                const active = selected && selected.classId === c.classId;
-                return `
-                  <button onclick="state.selectedClassId='${esc(c.classId)}'; render()" class="w-full p-3.5 rounded-xl text-left border b-theme transition ${active ? 'btn-accent' : 'alt'}">
-                    <div class="flex justify-between font-extrabold">
-                      <span>${esc(c.name)}</span>
-                      <span>Mã: ${esc(c.code)}</span>
-                    </div>
-                    <div class="text-[11px] mt-1 ${active ? 'opacity-90' : 'muted'}">${esc(c.roleType || 'Gia sư')} · ${esc(c.subject || 'Lớp học')} · ${fmtVND(c.feePerSession)}/buổi</div>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-
-            <div class="lg:col-span-7 card p-5 space-y-4 text-xs">
-              ${!selected ? `<div class="muted text-center py-10">Chọn một lớp bên trái để xem chi tiết &amp; điểm danh.</div>` : `
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b b-theme pb-3">
+          <div class="card p-5 space-y-3">
+            <h3 class="font-extrabold text-sm">🎓 Danh sách lớp học của bạn (${classes.length})</h3>
+            ${classes.length === 0 ? `<div class="p-6 alt border b-theme text-center muted">Bạn chưa tham gia hoặc tạo lớp học nào.</div>` : classes.map((c) => `
+              <div class="p-4 alt border b-theme space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 class="font-extrabold text-base">${esc(selected.name)}</h4>
-                    <div class="muted">Vai trò lớp: <strong>${esc(selected.roleType || 'Gia sư')}</strong> · Mã lớp: <strong>${esc(selected.code)}</strong> · Lịch: ${esc(selected.schedule || 'Linh hoạt')}</div>
+                    <div class="font-extrabold text-sm">${esc(c.name)} <span class="px-2 py-0.5 rounded-full btn-accent text-[10px]">Mã: ${esc(c.code)}</span></div>
+                    <div class="muted">Môn: ${esc(c.subject)} · Vai trò: ${esc(c.roleType || 'Gia sư')} · Lịch: ${esc(c.schedule)} · Học phí: ${fmtVND(c.feePerSession)}/buổi</div>
                   </div>
-                  <div class="text-right">
-                    <div class="font-bold accent-text">${fmtVND(selected.feePerSession)}/buổi</div>
-                    <div class="muted">${(selected.attendanceLogs || []).length} lượt điểm danh</div>
-                  </div>
+                  <div class="font-bold">Sĩ số: ${(c.students || []).length} học viên · Điểm danh: ${(c.attendanceLogs || []).length} buổi</div>
                 </div>
 
-                <form onsubmit="addAttendanceSubmit(event, '${esc(selected.classId)}')" class="p-3.5 alt border b-theme space-y-2.5">
-                  <div class="font-extrabold">📋 Điểm danh buổi học</div>
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input id="attStudentName" required placeholder="Tên học viên *" class="px-3 py-2 bg-white text-slate-900 rounded-xl border b-theme outline-none" />
-                    <select id="attStudentRole" class="px-3 py-2 bg-white text-slate-900 rounded-xl border b-theme outline-none font-bold">
-                      <option value="Học sinh">🎒 Học sinh</option>
-                      <option value="Sinh viên">🎓 Sinh viên</option>
-                    </select>
-                    <select id="attStatus" class="px-3 py-2 bg-white text-slate-900 rounded-xl border b-theme outline-none font-bold">
-                      <option value="present">✓ Có học</option>
-                      <option value="absent">✕ Nghỉ</option>
-                    </select>
-                  </div>
-                  <input id="attNote" placeholder="Ghi chú nội dung buổi học..." class="w-full px-3 py-2 bg-white text-slate-900 rounded-xl border b-theme outline-none" />
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <input type="file" accept="image/*" onchange="handleAttImageChange(event)" class="text-[11px]" />
-                    <button class="btn-accent px-4 py-2 font-extrabold">+ Lưu điểm danh</button>
-                  </div>
-                  ${state.attImagePreview ? `<img src="${state.attImagePreview}" alt="Minh chứng" class="h-20 rounded-xl object-cover border b-theme" />` : ''}
+                <form onsubmit="addAttendanceSubmit(event, '${esc(c.classId)}')" class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t b-theme">
+                  <input id="attName_${esc(c.classId)}" required placeholder="Tên học viên *" class="px-3 py-2 bg-white/80 dark:bg-slate-900/40 rounded-xl border b-theme outline-none font-bold" />
+                  <select id="attStatus_${esc(c.classId)}" class="px-3 py-2 bg-white/80 dark:bg-slate-900/40 rounded-xl border b-theme outline-none font-bold">
+                    <option value="present">✓ Có mặt</option>
+                    <option value="absent">✗ Vắng mặt</option>
+                  </select>
+                  <input id="attNote_${esc(c.classId)}" placeholder="Ghi chú buổi học..." class="px-3 py-2 bg-white/80 dark:bg-slate-900/40 rounded-xl border b-theme outline-none" />
+                  <button class="btn-accent px-4 py-2 font-extrabold">+ Điểm danh</button>
                 </form>
 
-                <div class="space-y-2 max-h-64 overflow-y-auto">
-                  ${(selected.attendanceLogs || []).length === 0 ? `<div class="muted text-center py-4">Chưa có lịch sử điểm danh.</div>` : (selected.attendanceLogs || []).map((a) => `
-                    <div class="p-3 alt border b-theme flex items-start justify-between gap-3">
-                      <div class="space-y-0.5">
-                        <div class="font-bold">${esc(a.studentName)} <span class="muted font-normal">(${esc(a.studentRole || 'Học sinh')})</span> · <span class="${a.status === 'present' ? 'text-emerald-600' : 'text-red-600'}">${a.status === 'present' ? '✓ Có học' : '✕ Nghỉ'}</span></div>
-                        ${a.proofNote ? `<div class="muted">${esc(a.proofNote)}</div>` : ''}
-                        <div class="text-[10px] muted">${fmtVN(a.date)}</div>
+                ${(c.attendanceLogs || []).length > 0 ? `
+                  <div class="space-y-1 max-h-36 overflow-y-auto">
+                    ${c.attendanceLogs.map((a) => `
+                      <div class="px-3 py-1.5 bg-white/60 dark:bg-slate-900/30 rounded-lg flex justify-between text-[11px]">
+                        <span><strong>${esc(a.studentName)}</strong> (${a.status === 'present' ? '✓ Có mặt' : '✗ Vắng'}) ${a.proofNote ? '— ' + esc(a.proofNote) : ''}</span>
+                        <span class="muted">${fmtVN(a.date)}</span>
                       </div>
-                      ${a.proofImageUrl ? `<img src="${esc(a.proofImageUrl)}" alt="Ảnh" class="w-12 h-12 rounded-lg object-cover border b-theme shrink-0" />` : ''}
-                    </div>
-                  `).join('')}
-                </div>
-              `}
-            </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `).join('')}
           </div>
         </div>
       `;
     }
 
-    function handleJoinCodeTyping(val) {
-      const box = document.getElementById('joinRoleBox');
-      if (!box) return;
-      if (String(val || '').trim().length > 0) {
-        box.classList.remove('hidden');
-      } else {
-        box.classList.add('hidden');
-      }
-    }
-
-    async function joinClassSubmit(e) {
+    async function requestOpenClassSubmit(e) {
       e.preventDefault();
-      const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
-      const roleEl = document.getElementById('joinRoleSelect');
-      const studentRole = roleEl ? roleEl.value : 'Học sinh';
-      if (!code) return showToast('Vui lòng nhập mã lớp trước.');
+      const reason = document.getElementById('classReqReason').value.trim();
+      if (!reason) return;
+      const reqId = 'clsreq_' + Date.now();
+      const item = {
+        id: reqId,
+        applicantUid: state.user.uid,
+        applicantUsername: state.user.username,
+        applicantName: state.user.name,
+        roleType: 'Gia sư',
+        reason,
+        status: 'pending',
+        createdAt: fmtVN(todayStr()),
+      };
+      state.data.classRequests = [item, ...(state.data.classRequests || [])];
+      persistModule('classRequests');
 
-      const res = await callAPI({
-        action: 'joinClass',
-        code,
-        uid: state.user.uid,
-        name: state.user.name,
-        username: state.user.username,
-        studentRole,
+      await callAPI({
+        action: 'submitAdminRequest',
+        reqId,
+        reqType: 'class_open',
+        applicantUid: state.user.uid,
+        applicantUsername: state.user.username,
+        applicantName: state.user.name,
+        currentValue: String(getBirthYear(state.user) || ''),
+        requestedValue: '1 lớp Gia sư',
+        roleType: 'Gia sư',
+        reason,
       });
-      if (!res.ok) return showToast('❌ ' + (res.error || 'Không vào được lớp'));
 
-      const listRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
-      if (listRes.ok && Array.isArray(listRes.classes)) state.classes = listRes.classes;
+      state.classReqSubmittedNotice = 'Đã gửi yêu cầu mở tạo 1 lớp Gia sư tới Admin!';
       render();
-      showToast(`🎉 Đã vào lớp với vai trò ${studentRole}!`);
+      showToast('📨 Đã gửi yêu cầu tới Admin!');
     }
 
     async function createClassSubmit(e) {
       e.preventDefault();
-      if (!canAutoCreateClass(state.user)) {
-        return showToast('Tài khoản năm sinh từ 2009 trở xuống cần gửi yêu cầu mở tạo lớp Gia sư với Admin.');
-      }
-      const by = getBirthYear(state.user);
-      const isAdultDefault = by >= 1900 && by <= 2008;
       const name = document.getElementById('cName').value.trim();
-      const subject = document.getElementById('cSubj').value.trim();
-      const rawRole = document.getElementById('cRole') ? document.getElementById('cRole').value : 'Gia sư';
-      const roleType = isAdultDefault ? rawRole : 'Gia sư';
+      const subject = document.getElementById('cSubj').value.trim() || 'Gia sư';
+      const roleType = document.getElementById('cRole').value || 'Gia sư';
       const feePerSession = Number(document.getElementById('cFee').value) || 0;
-      const schedule = document.getElementById('cSch').value.trim();
+      const schedule = document.getElementById('cSch').value.trim() || 'Linh hoạt';
 
       const res = await callAPI({
         action: 'createClass',
@@ -2976,154 +2582,81 @@
         name,
         subject,
         roleType,
-        feePerSession,
         schedule,
+        feePerSession,
       });
-      if (!res.ok) return showToast('❌ ' + (res.error || 'Tạo lớp thất bại'));
+      if (!res.ok) return showToast('❌ ' + (res.error || 'Không thể tạo lớp!'));
 
-      if (res.classItem) {
-        state.classes = [res.classItem, ...(state.classes || [])];
-        state.selectedClassId = res.classItem.classId;
-        if (!isAdultDefault && Number(state.data.approvedClassQuota || 0) > 0) {
-          state.data.approvedClassQuota = Math.max(0, Number(state.data.approvedClassQuota) - 1);
-          persistModule('approvedClassQuota');
-        }
-        pushUserNotification(state.user.username, {
-          type: 'class',
-          title: `Đã tạo lớp ${res.classItem.name}`,
-          message: `Mã lớp: ${res.classItem.code} · Vai trò: ${roleType}.`,
-        });
+      const by = getBirthYear(state.user);
+      if (!(by && by >= 1900 && by <= 2008) && Number(state.data.approvedClassQuota || 0) > 0) {
+        state.data.approvedClassQuota = Math.max(0, Number(state.data.approvedClassQuota) - 1);
+        persistModule('approvedClassQuota');
       }
+
+      state.classes = [res.classItem, ...(state.classes || [])];
+      saveCurrentSessionToLocalDB();
       render();
-      showToast(`✅ Đã tạo lớp (${roleType}) · Mã lớp: ${res.classItem ? res.classItem.code : ''}`);
+      showToast(`🎓 Đã tạo lớp ${name} (Mã: ${res.classItem.code})!`);
     }
 
-    async function requestOpenClassCreationSubmit(e) {
+    async function joinClassSubmit(e) {
       e.preventDefault();
-      const reqBirthYear = getBirthYear(state.user);
-      if (!reqBirthYear) return showToast('Tài khoản chưa có năm sinh hợp lệ. Vui lòng cập nhật năm sinh qua Admin trước.');
-      const reqReason = document.getElementById('reqClassReason').value.trim();
-      if (!reqReason) return showToast('Vui lòng nhập lý do gửi yêu cầu.');
-
-      const reqId = 'creq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
-      const reqItem = {
-        id: reqId,
-        applicantUid: state.user.uid,
-        applicantUsername: state.user.username,
-        applicantName: state.user.name,
-        birthYear: reqBirthYear,
-        roleType: 'Gia sư',
-        reason: reqReason,
-        allowedClassesCount: 1,
-        status: 'pending',
-        adminMessage: '',
-        createdAt: `${fmtVN(todayStr())} ${new Date().toTimeString().slice(0, 5)}`,
-      };
-
-      state.data.classRequests = [reqItem, ...(state.data.classRequests || [])];
-      persistModule('classRequests');
-
-      const db = readLocalDB();
-      Object.values(db.users || {}).forEach((rec) => {
-        if (rec && rec.user && isSoleAdminUser(rec.user)) {
-          rec.data = rec.data || createBlankUserData(rec.user);
-          rec.data.adminClassRequests = [reqItem, ...(rec.data.adminClassRequests || [])];
-          writeLocalDB(db);
-        }
+      const code = document.getElementById('joinCode').value.trim().toUpperCase();
+      const studentRole = document.getElementById('joinRole').value || 'Học sinh';
+      const res = await callAPI({
+        action: 'joinClass',
+        code,
+        uid: state.user.uid,
+        name: state.user.name,
+        username: state.user.username,
+        studentRole,
       });
+      if (!res.ok) return showToast('❌ ' + (res.error || 'Không tìm thấy mã lớp!'));
 
-      if (hasValidGasUrl()) {
-        await callAPI({
-          action: 'submitAdminRequest',
-          reqId,
-          reqType: 'class_open',
-          applicantUid: state.user.uid,
-          applicantUsername: state.user.username,
-          applicantName: state.user.name,
-          currentValue: String(reqBirthYear),
-          requestedValue: '1 lớp',
-          roleType: 'Gia sư',
-          reason: reqReason,
-        });
+      const listRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
+      if (listRes && listRes.ok && Array.isArray(listRes.classes)) {
+        state.classes = listRes.classes;
       }
-
-      state.classReqSubmittedNotice = 'Đã gửi đến admin vui lòng đợi được duyệt nếu bạn cần gấp hãy tìm tài khoản quanly_meoluoi để được duyệt nhanh nhất.';
+      saveCurrentSessionToLocalDB();
       render();
-      showToast('📨 Đã gửi yêu cầu mở tạo lớp Gia sư tới Admin!');
-    }
-
-    function handleAttImageChange(e) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const maxW = 600;
-          const scale = Math.min(1, maxW / img.width);
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-          state.attImagePreview = dataUrl;
-          state.attImageBase64 = dataUrl.split(',')[1] || '';
-          render();
-        };
-        img.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
+      showToast(`🎉 Đã tham gia lớp ${res.name || code}!`);
     }
 
     async function addAttendanceSubmit(e, classId) {
       e.preventDefault();
-      const studentName = document.getElementById('attStudentName').value.trim();
-      const studentRole = document.getElementById('attStudentRole').value;
-      const status = document.getElementById('attStatus').value;
-      const proofNote = document.getElementById('attNote').value.trim();
+      const studentName = document.getElementById(`attName_${classId}`).value.trim();
+      const status = document.getElementById(`attStatus_${classId}`).value;
+      const proofNote = document.getElementById(`attNote_${classId}`).value.trim();
       if (!studentName) return;
-
-      let proofImageUrl = state.attImagePreview || '';
-      if (state.attImageBase64 && hasValidGasUrl()) {
-        const up = await callAPI({
-          action: 'uploadImage',
-          base64Data: state.attImageBase64,
-          mimeType: 'image/jpeg',
-          fileName: `att_${Date.now()}.jpg`,
-        });
-        if (up.ok && up.url) proofImageUrl = up.url;
-      }
 
       const res = await callAPI({
         action: 'addAttendance',
         classId,
         date: todayStr(),
         studentName,
-        studentRole,
+        studentRole: 'Học sinh',
         status,
         proofNote,
-        proofImageUrl,
+        proofImageUrl: '',
         submittedBy: state.user.name,
       });
-      if (!res.ok) return showToast('❌ ' + (res.error || 'Lưu điểm danh thất bại'));
+      if (!res.ok) return showToast('❌ ' + (res.error || 'Lỗi điểm danh!'));
 
-      state.attImageBase64 = '';
-      state.attImagePreview = '';
-
-      const listRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
-      if (listRes.ok && Array.isArray(listRes.classes)) {
-        state.classes = listRes.classes;
-      } else {
-        state.classes = (state.classes || []).map((c) => c.classId === classId ? {
+      state.classes = (state.classes || []).map((c) => {
+        if (c.classId !== classId) return c;
+        return {
           ...c,
-          attendanceLogs: [{ attId: 'att_' + Date.now(), date: todayStr(), studentName, studentRole, status, proofNote, proofImageUrl }, ...(c.attendanceLogs || [])],
-        } : c);
-      }
+          attendanceLogs: [{ attId: res.attId, date: todayStr(), studentName, status, proofNote }, ...(c.attendanceLogs || [])],
+        };
+      });
+      saveCurrentSessionToLocalDB();
       render();
-      showToast('Đã lưu điểm danh!');
+      showToast('✓ Đã ghi nhận điểm danh!');
     }
 
+    // =========================================================================
+    // THEO DÕI RIÊNG & HỌC PHÍ
+    // =========================================================================
     function renderAnalyticsTab() {
       const week = getWeekDates();
       const habits = state.data.habits || [];
@@ -3138,19 +2671,10 @@
       });
 
       const totalStudyMinutes = sessions.reduce((s, x) => s + (Number(x.minutes) || 0), 0);
-      const by = getBirthYear(state.user);
-      const isAdultDefault = by && by >= 1900 && by <= 2008;
       const showTuition = isAdultTutorOrTeacher(state.user);
 
       const tutorClasses = showTuition
-        ? (state.classes || []).filter((c) => {
-            if (!isAdultDefault) {
-              // Tài khoản năm sinh 2009 trở xuống được duyệt mở 1 lớp: chỉ hiện đúng lớp đã tạo
-              return c && c.teacherUid === state.user.uid;
-            }
-            const r = String(c.roleType || 'Gia sư');
-            return c.teacherUid === state.user.uid || r === 'Gia sư' || r === 'Giáo viên';
-          })
+        ? (state.classes || []).filter((c) => c.teacherUid === state.user.uid)
         : [];
       const paidMap = state.data.tuitionPaidMap || {};
       const feeRows = tutorClasses.map((c) => {
@@ -3158,29 +2682,18 @@
         const sessionsCount = Math.max(presentCount, (c.attendanceLogs || []).length);
         const totalFee = sessionsCount * (Number(c.feePerSession) || 0);
         const isPaid = Boolean(paidMap[c.classId]);
-        const enrolledStudents = Array.isArray(c.students) && c.students.length
-          ? c.students.map((s) => `${s.name || s.username}${s.role ? ` (${s.role})` : ''}`).join(', ')
-          : Array.from(new Set((c.attendanceLogs || []).map((a) => `${a.studentName || ''}${a.studentRole ? ` (${a.studentRole})` : ''}`).filter(Boolean))).join(', ');
-        return { ...c, sessionsCount, totalFee, isPaid, enrolledStudents: enrolledStudents || 'Chưa có học sinh đăng ký' };
+        return { ...c, sessionsCount, totalFee, isPaid };
       });
-      const customTuitionRows = isAdultDefault && Array.isArray(state.data.customTuitionRows) ? state.data.customTuitionRows : [];
-      const customFeeRows = customTuitionRows.map((item) => {
-        const sessionsCount = Number(item.sessionsCount) || 0;
-        const feePerSession = Number(item.feePerSession) || 0;
-        const totalFee = sessionsCount * feePerSession;
-        const isPaid = Boolean(paidMap[item.id]);
-        return { ...item, sessionsCount, feePerSession, totalFee, isPaid };
-      });
-      const grandTotal = feeRows.reduce((s, r) => s + r.totalFee, 0) + customFeeRows.reduce((s, r) => s + r.totalFee, 0);
-      const collectedTotal = feeRows.filter((r) => r.isPaid).reduce((s, r) => s + r.totalFee, 0) + customFeeRows.filter((r) => r.isPaid).reduce((s, r) => s + r.totalFee, 0);
+      const grandTotal = feeRows.reduce((s, r) => s + r.totalFee, 0);
+      const collectedTotal = feeRows.filter((r) => r.isPaid).reduce((s, r) => s + r.totalFee, 0);
 
       return `
         <div class="space-y-4">
           <div class="card p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 class="font-extrabold text-sm">📊 Theo dõi dữ liệu riêng (7 ngày qua)</h3>
-                <p class="text-xs muted">Tổng hợp mức độ hoàn thành thói quen, thời gian học, nhật ký cảm xúc &amp; ghi chú của bạn.</p>
+                <h3 class="font-extrabold text-sm">📊 Theo dõi dữ liệu cá nhân (7 ngày qua)</h3>
+                <p class="text-xs muted">Tổng hợp mức độ hoàn thành thói quen, thời gian tự học, nhật ký cảm xúc &amp; ghi chú của bạn.</p>
               </div>
               <button onclick="window.print()" class="no-print px-3.5 py-2 alt border b-theme text-xs font-bold">🖨️ In / Lưu báo cáo</button>
             </div>
@@ -3188,7 +2701,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div class="p-3.5 alt"><div class="muted">Tổng thời gian học</div><div class="text-xl font-extrabold accent-text">${totalStudyMinutes} phút</div></div>
               <div class="p-3.5 alt"><div class="muted">Lượt ghi nhận cảm xúc</div><div class="text-xl font-extrabold">${moods.length} lần</div></div>
-              <div class="p-3.5 alt"><div class="muted">Ghi chú đã tạo</div><div class="text-xl font-extrabold">${notesCount} trang</div></div>
+              <div class="p-3.5 alt"><div class="muted">Số trang ghi chú</div><div class="text-xl font-extrabold">${notesCount} trang</div></div>
             </div>
 
             <div class="space-y-2 pt-1">
@@ -3209,17 +2722,12 @@
             <div class="card p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 class="font-extrabold text-sm">💰 Thống kê &amp; Theo dõi học phí ${isAdultDefault ? '(Gia sư &amp; Giáo viên)' : '(Lớp Gia sư đã tạo)'}</h3>
-                  <p class="text-xs muted">${isAdultDefault
-                    ? 'Gia sư &amp; Giáo viên.'
-                    : 'Đã mở khóa mục học phí cho tài khoản được duyệt tạo lớp — chỉ hiển thị lớp do bạn đã tạo.'}</p>
+                  <h3 class="font-extrabold text-sm">💰 Thống kê &amp; Theo dõi học phí (Gia sư &amp; Giáo viên)</h3>
+                  <p class="text-xs muted">Hiển thị cho Giáo viên &amp; Gia sư.</p>
                 </div>
-                <div class="flex flex-wrap items-center gap-3 text-xs">
-                  <div class="text-right">
-                    <div class="muted">Tổng học phí: <strong class="accent-text">${fmtVND(grandTotal)}</strong></div>
-                    <div class="muted">Đã thu: <strong class="text-emerald-600">${fmtVND(collectedTotal)}</strong></div>
-                  </div>
-                  <button type="button" onclick="window.print()" class="no-print px-3.5 py-2 btn-accent font-extrabold">🖨️ In / Lưu báo cáo học phí</button>
+                <div class="text-right text-xs">
+                  <div class="muted">Tổng dự kiến: <strong class="accent-text">${fmtVND(grandTotal)}</strong></div>
+                  <div class="muted">Đã thu: <strong class="text-emerald-600">${fmtVND(collectedTotal)}</strong></div>
                 </div>
               </div>
 
@@ -3228,7 +2736,6 @@
                   <thead>
                     <tr class="border-b b-theme muted text-left">
                       <th class="py-2 pr-3">Lớp học</th>
-                      <th class="py-2 px-2">Học sinh tham gia</th>
                       <th class="py-2 px-2">Vai trò</th>
                       <th class="py-2 px-2">Số buổi</th>
                       <th class="py-2 px-2">Học phí/buổi</th>
@@ -3238,13 +2745,10 @@
                   </thead>
                   <tbody>
                     ${feeRows.length === 0 ? `
-                      <tr><td colspan="7" class="py-6 text-center muted">${isAdultDefault
-                        ? 'Chưa có lớp Gia sư hoặc Giáo viên nào từ mục Lớp học. Bạn có thể tạo bảng biểu học phí riêng bên dưới.'
-                        : 'Bạn chưa tạo lớp nào. Hãy vào mục Lớp học &amp; Gia sư để tạo 1 lớp được cấp quyền.'}</td></tr>
+                      <tr><td colspan="6" class="py-6 text-center muted">Chưa có lớp Gia sư hoặc Giáo viên nào để thống kê học phí.</td></tr>
                     ` : feeRows.map((r) => `
                       <tr class="border-b b-theme">
                         <td class="py-2.5 pr-3 font-extrabold">${esc(r.name)} <span class="muted font-normal">(${esc(r.code)})</span></td>
-                        <td class="py-2.5 px-2">${esc(r.enrolledStudents)}</td>
                         <td class="py-2.5 px-2">${esc(r.roleType || 'Gia sư')}</td>
                         <td class="py-2.5 px-2 font-bold">${r.sessionsCount} buổi</td>
                         <td class="py-2.5 px-2">${fmtVND(r.feePerSession)}</td>
@@ -3259,399 +2763,204 @@
                   </tbody>
                 </table>
               </div>
-
-              ${isAdultDefault ? `
-              <div class="pt-2 border-t b-theme space-y-3 text-xs">
-                <div>
-                  <h4 class="font-extrabold text-sm">📋 Bảng biểu học phí riêng (Dành cho giáo viên chưa tạo lớp ở phần Lớp học)</h4>
-                  <p class="muted">Tự thêm dòng học sinh, số buổi và mức học phí để lập bảng theo dõi &amp; in/lưu báo cáo độc lập.</p>
-                </div>
-
-                <form onsubmit="addCustomTuitionRowSubmit(event)" class="no-print grid grid-cols-1 sm:grid-cols-5 gap-2">
-                  <input id="ctStudent" required placeholder="Tên học sinh / Lớp *" class="px-3 py-2 alt border b-theme outline-none font-semibold" />
-                  <input id="ctSubj" placeholder="Môn / Ghi chú" class="px-3 py-2 alt border b-theme outline-none" />
-                  <input id="ctSessions" type="number" min="1" value="4" required placeholder="Số buổi" class="px-3 py-2 alt border b-theme outline-none font-bold" />
-                  <input id="ctFee" type="number" min="0" value="200000" required placeholder="Học phí/buổi" class="px-3 py-2 alt border b-theme outline-none font-bold" />
-                  <button class="btn-accent px-4 py-2 font-extrabold">+ Thêm vào bảng</button>
-                </form>
-
-                ${customFeeRows.length > 0 ? `
-                  <div class="overflow-x-auto">
-                    <table class="w-full text-xs border-collapse">
-                      <thead>
-                        <tr class="border-b b-theme muted text-left">
-                          <th class="py-2 pr-3">Học sinh / Lớp riêng</th>
-                          <th class="py-2 px-2">Môn / Ghi chú</th>
-                          <th class="py-2 px-2">Số buổi</th>
-                          <th class="py-2 px-2">Học phí/buổi</th>
-                          <th class="py-2 px-2">Thành tiền</th>
-                          <th class="py-2 pl-2 text-right">Trạng thái</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${customFeeRows.map((r) => `
-                          <tr class="border-b b-theme">
-                            <td class="py-2.5 pr-3 font-extrabold">${esc(r.studentName)}</td>
-                            <td class="py-2.5 px-2">${esc(r.subject || 'Học phí riêng')}</td>
-                            <td class="py-2.5 px-2 font-bold">${r.sessionsCount} buổi</td>
-                            <td class="py-2.5 px-2">${fmtVND(r.feePerSession)}</td>
-                            <td class="py-2.5 px-2 font-extrabold accent-text">${fmtVND(r.totalFee)}</td>
-                            <td class="py-2.5 pl-2 text-right">
-                              <div class="inline-flex items-center gap-1.5">
-                                <button onclick="toggleTuitionPaid('${esc(r.id)}')" class="px-3 py-1.5 rounded-xl font-bold ${r.isPaid ? 'bg-emerald-600 text-white' : 'alt border b-theme'}">
-                                  ${r.isPaid ? '✓ Đã thu' : 'Chưa thu'}
-                                </button>
-                                <button onclick="deleteCustomTuitionRow('${esc(r.id)}')" class="no-print px-2 py-1 text-red-600 font-bold hover:underline">Xóa</button>
-                              </div>
-                            </td>
-                          </tr>
-                        `).join('')}
-                      </tbody>
-                    </table>
-                  </div>
-                ` : ''}
-              </div>
-              ` : ''}
             </div>
           ` : ''}
         </div>
       `;
     }
 
-    function addCustomTuitionRowSubmit(e) {
-      e.preventDefault();
-      const studentName = document.getElementById('ctStudent').value.trim();
-      const subject = document.getElementById('ctSubj').value.trim();
-      const sessionsCount = Number(document.getElementById('ctSessions').value) || 0;
-      const feePerSession = Number(document.getElementById('ctFee').value) || 0;
-      if (!studentName || sessionsCount <= 0) return;
-
-      const newRow = {
-        id: 'ct_' + Date.now(),
-        studentName,
-        subject: subject || 'Học phí riêng',
-        sessionsCount,
-        feePerSession,
-      };
-      state.data.customTuitionRows = [...(state.data.customTuitionRows || []), newRow];
-      persistModule('customTuitionRows');
-      render();
-      showToast('Đã thêm học sinh vào bảng biểu học phí riêng!');
-    }
-
-    function deleteCustomTuitionRow(id) {
-      state.data.customTuitionRows = (state.data.customTuitionRows || []).filter((r) => r.id !== id);
-      persistModule('customTuitionRows');
-      render();
-    }
-
     function toggleTuitionPaid(classId) {
-      const cur = state.data.tuitionPaidMap || {};
-      state.data.tuitionPaidMap = { ...cur, [classId]: !cur[classId] };
+      const cur = Boolean((state.data.tuitionPaidMap || {})[classId]);
+      state.data.tuitionPaidMap = { ...(state.data.tuitionPaidMap || {}), [classId]: !cur };
       persistModule('tuitionPaidMap');
       render();
+      showToast(!cur ? 'Đã đánh dấu Đã thu học phí!' : 'Đã chuyển sang Chưa thu.');
     }
 
+    // =========================================================================
+    // CÀI ĐẶT & GÓP Ý
+    // =========================================================================
     function renderSettingsTab() {
-      const recCode = state.user.recoveryCode || (state.data.profile && state.data.profile.recoveryCode) || generateAccountRecoveryCode(state.user.username);
-      const by = getBirthYear(state.user);
-      const mode = (state.data.theme && state.data.theme.mode) || 'warm';
-      const accent = (state.data.theme && state.data.theme.accent) || '#6366f1';
-      const myFeedbacks = state.data.feedbacks || [];
+      const th = state.data.theme || { mode: 'warm', accent: '#6366f1' };
+      const code = state.user.recoveryCode || generateAccountRecoveryCode(state.user.username);
+      const feedbacks = state.data.feedbacks || [];
 
       return `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-          <div class="space-y-4">
-            <div class="card p-5 space-y-4">
-              <h3 class="font-extrabold text-sm">🔐 Mã khôi phục tài khoản &amp; Thông tin</h3>
-              <div class="p-3.5 alt border b-theme space-y-1.5">
-                <div class="muted font-bold">Mã tài khoản riêng của bạn</div>
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-base font-extrabold tracking-wider accent-text">${esc(recCode)}</span>
-                  <button type="button" onclick="copyRecoveryCode('${esc(recCode)}')" class="px-3 py-1.5 btn-accent font-bold">Sao chép</button>
-                </div>
-                <div class="text-[11px] muted">Năm sinh đã lưu: <strong>${by || 'Chưa cập nhật'}</strong></div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+          <div class="lg:col-span-6 card p-5 space-y-4 h-fit">
+            <h3 class="font-extrabold text-sm">⚙️ Giao diện &amp; Mã khôi phục tài khoản</h3>
+            <div class="space-y-2">
+              <div class="font-bold">Chế độ nền:</div>
+              <div class="grid grid-cols-3 gap-2">
+                ${[
+                  { id: 'warm', label: '☀️ Kem ấm' },
+                  { id: 'pastel', label: '🌸 Pastel' },
+                  { id: 'dark', label: '🌙 Tối' },
+                ].map((m) => `
+                  <button type="button" onclick="setThemeMode('${m.id}')" class="py-2.5 rounded-xl font-bold ${th.mode === m.id ? 'btn-accent' : 'alt border b-theme'}">${m.label}</button>
+                `).join('')}
               </div>
-
-              <form onsubmit="saveProfileSettings(event)" class="space-y-3">
-                <div class="p-3 alt border b-theme space-y-2">
-                  <div class="font-bold">🖼️ Avatar tài khoản</div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <label class="px-3 py-1.5 btn-accent font-bold cursor-pointer">
-                      📁 Tải ảnh Avatar từ thiết bị
-                      <input type="file" accept="image/*" onchange="handleAvatarFileUpload(event)" class="hidden" />
-                    </label>
-                    ${state.user.avatarUrl ? `<button type="button" onclick="clearCustomAvatarImage()" class="px-3 py-1.5 alt border b-theme font-bold text-red-600">Gỡ ảnh</button>` : ''}
-                  </div>
-                </div>
-                <div>
-                  <label class="block font-bold mb-1">Tên hiển thị</label>
-                  <input id="setName" value="${esc(state.user.name)}" class="w-full px-3.5 py-2.5 alt border b-theme outline-none font-bold" />
-                </div>
-                <button class="btn-accent px-4 py-2.5 font-extrabold">Lưu tên hiển thị</button>
-              </form>
-
-              ${renderBirthYearRequestBlock(by)}
             </div>
 
-            <div class="card p-5 space-y-3">
-              <h3 class="font-extrabold text-sm">💌 Gửi góp ý, báo lỗi, yêu cầu tính năng</h3>
-              <form onsubmit="submitFeedbackSettings(event)" class="space-y-2.5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <select id="fbCategory" class="px-3 py-2 alt border b-theme outline-none font-bold">
-                    <option value="feature">✨ Yêu cầu tính năng</option>
-                    <option value="bug">🐞 Báo lỗi</option>
-                    <option value="suggestion">💡 Góp ý cải thiện</option>
-                  </select>
-                  <input id="fbTitle" required placeholder="Tiêu đề ngắn gọn *" class="px-3 py-2 alt border b-theme outline-none font-semibold" />
-                </div>
-                <textarea id="fbContent" rows="3" required placeholder="Mô tả chi tiết góp ý, lỗi gặp phải hoặc tính năng bạn muốn có..." class="w-full p-3 alt border b-theme outline-none"></textarea>
-                <button class="btn-accent px-4 py-2 font-extrabold">Gửi tới Admin</button>
-              </form>
+            <div class="space-y-2">
+              <div class="font-bold">Màu nhấn:</div>
+              <div class="flex flex-wrap gap-2">
+                ${['#6366f1', '#10b981', '#ec4899', '#f59e0b', '#0ea5e9', '#8b5cf6'].map((c) => `
+                  <button type="button" onclick="setThemeAccent('${c}')" class="w-8 h-8 rounded-full border-2 ${th.accent === c ? 'border-slate-900 scale-110' : 'border-transparent'}" style="background:${c}"></button>
+                `).join('')}
+              </div>
+            </div>
 
-              ${myFeedbacks.length > 0 ? `
-                <div class="space-y-1.5 pt-1">
-                  <div class="font-bold muted">Đã gửi gần đây:</div>
-                  ${myFeedbacks.map((f) => `
-                    <div class="p-2.5 alt border b-theme space-y-0.5">
-                      <div class="font-bold">${esc(f.title)} <span class="text-[10px] muted">(${esc(f.createdAt)})</span></div>
-                      <div class="muted">${esc(f.content)}</div>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : ''}
+            <div class="p-3.5 alt border b-theme space-y-1">
+              <div class="font-bold">🔑 Mã khôi phục tài khoản của bạn:</div>
+              <div class="text-sm font-extrabold accent-text">${esc(code)}</div>
+              <div class="text-[11px] muted">Hãy lưu lại mã này để khôi phục tài khoản khi cần.</div>
             </div>
           </div>
 
-          <div class="space-y-4">
-            <div class="card p-5 space-y-3">
-              <h3 class="font-extrabold text-sm">🎨 Giao diện</h3>
-              <div class="grid grid-cols-3 gap-2">
-                <button type="button" onclick="setThemeMode('warm')" class="py-2 rounded-xl font-bold ${mode === 'warm' ? 'btn-accent' : 'alt border b-theme'}">Kem ấm</button>
-                <button type="button" onclick="setThemeMode('pastel')" class="py-2 rounded-xl font-bold ${mode === 'pastel' ? 'btn-accent' : 'alt border b-theme'}">Pastel</button>
-                <button type="button" onclick="setThemeMode('dark')" class="py-2 rounded-xl font-bold ${mode === 'dark' ? 'btn-accent' : 'alt border b-theme'}">Tối</button>
-              </div>
-              <div class="flex items-center justify-between pt-1">
-                <span class="font-bold">Màu nhấn:</span>
-                <div class="flex gap-2">
-                  ${['#6366f1', '#ec4899', '#10b981', '#f59e0b', '#0ea5e9'].map((c) => `
-                    <button type="button" onclick="setThemeAccent('${c}')" class="w-6 h-6 rounded-full border-2 ${accent === c ? 'border-slate-900 scale-110' : 'border-transparent'}" style="background:${c}"></button>
-                  `).join('')}
-                </div>
-              </div>
-            </div>
+          <div class="lg:col-span-6 card p-5 space-y-3 h-fit">
+            <h3 class="font-extrabold text-sm">💌 Gửi góp ý / Báo lỗi tới Admin</h3>
+            <form onsubmit="submitFeedbackForm(event)" class="space-y-2.5">
+              <input id="fbTitle" required placeholder="Tiêu đề góp ý *" class="w-full px-3.5 py-2 alt border b-theme outline-none font-bold" />
+              <textarea id="fbContent" rows="3" required placeholder="Nội dung góp ý hoặc lỗi bạn gặp phải..." class="w-full p-3 alt border b-theme outline-none"></textarea>
+              <button class="btn-accent px-5 py-2.5 font-extrabold">Gửi góp ý</button>
+            </form>
 
-            <div class="card p-5 space-y-2">
-              <h3 class="font-extrabold text-sm">📌 Phiên bản &amp; Tính năng đã thêm</h3>
-              <div class="p-3.5 alt border b-theme space-y-1.5">
-                <div class="font-extrabold accent-text">Phiên bản: Mèo Lười ${esc(APP_VERSION_LABEL)}</div>
-                <div class="text-[11px] font-bold">Tính năng đã thêm:</div>
-                <ul class="list-disc pl-4 space-y-1 muted">
-                  <li>Chế độ riêng tư/công khai</li>
-                  <li>Chức năng nhắn tin</li>
-                </ul>
+            ${feedbacks.length > 0 ? `
+              <div class="space-y-2 pt-2 border-t b-theme">
+                <div class="font-bold muted">Góp ý đã gửi:</div>
+                ${feedbacks.map((f) => `
+                  <div class="p-3 alt border b-theme space-y-1">
+                    <div class="font-extrabold">${esc(f.title)}</div>
+                    <div>${esc(f.content)}</div>
+                  </div>
+                `).join('')}
               </div>
-            </div>
+            ` : ''}
           </div>
         </div>
       `;
     }
 
-    async function submitFeedbackSettings(e) {
-      e.preventDefault();
-      const category = document.getElementById('fbCategory').value;
-      const title = document.getElementById('fbTitle').value.trim();
-      const content = document.getElementById('fbContent').value.trim();
-      if (!title || !content) return;
-
-      const entry = {
-        fbId: 'fb_' + Date.now(),
-        category,
-        title,
-        content,
-        createdAt: `${fmtVN(todayStr())} ${new Date().toTimeString().slice(0, 5)}`,
-      };
-      state.data.feedbacks = [entry, ...(state.data.feedbacks || [])];
-      persistModule('feedbacks');
-
-      if (hasValidGasUrl()) {
-        await callAPI({
-          action: 'submitFeedback',
-          authorUid: state.user.uid,
-          authorUsername: state.user.username,
-          category,
-          title,
-          content,
-        });
-      }
-
-      render();
-      showToast('💌 Đã gửi góp ý / báo lỗi / yêu cầu tính năng tới Admin!');
-    }
-
-    function copyRecoveryCode(code) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code).catch(() => {});
-      }
-      showToast('Đã sao chép mã tài khoản: ' + code);
-    }
-
-    async function saveProfileSettings(e) {
-      e.preventDefault();
-      const name = document.getElementById('setName').value.trim();
-      const lockedBirthYear = getBirthYear(state.user);
-      state.user.name = name || state.user.name;
-      state.data.profile = { ...(state.data.profile || {}), birthYear: lockedBirthYear };
-      await syncProfileToCloud();
-      await persistModule('profile');
-      render();
-      showToast('Đã cập nhật tên hiển thị!');
-    }
-
     function setThemeMode(mode) {
       state.data.theme = { ...(state.data.theme || {}), mode };
       persistModule('theme');
+      applyTheme();
       render();
     }
 
     function setThemeAccent(accent) {
       state.data.theme = { ...(state.data.theme || {}), accent };
       persistModule('theme');
+      applyTheme();
       render();
     }
 
-    function renderAdminTab() {
-      if (!isSoleAdminUser(state.user)) return `<div class="card p-6 text-xs">Không có quyền truy cập.</div>`;
-      const stats = state.adminStats;
-      const db = readLocalDB();
-      const localClassReqs = [];
-      const localBirthYearReqs = [];
-      Object.values(db.users || {}).forEach((rec) => {
-        const list = (rec && rec.data && rec.data.classRequests) || [];
-        list.forEach((r) => localClassReqs.push({ ...r, ownerUsername: rec.user && rec.user.username }));
-        const byList = (rec && rec.data && rec.data.birthYearRequests) || [];
-        byList.forEach((r) => localBirthYearReqs.push({ ...r, ownerUsername: rec.user && rec.user.username }));
+    async function submitFeedbackForm(e) {
+      e.preventDefault();
+      const title = document.getElementById('fbTitle').value.trim();
+      const content = document.getElementById('fbContent').value.trim();
+      if (!title || !content) return;
+
+      await callAPI({
+        action: 'submitFeedback',
+        authorUid: state.user.uid,
+        authorUsername: state.user.username,
+        category: 'feature',
+        title,
+        content,
       });
 
-      const remoteReqs = (stats && Array.isArray(stats.requests)) ? stats.requests : [];
-      const remoteClassReqs = remoteReqs
-        .filter((r) => r.reqType === 'class_open')
-        .map((r) => ({ ...r, birthYear: r.currentValue }));
-      const remoteBirthYearReqs = remoteReqs
-        .filter((r) => r.reqType === 'birth_year')
-        .map((r) => ({ ...r, currentBirthYear: r.currentValue, requestedBirthYear: Number(r.requestedValue) || r.requestedValue }));
+      state.data.feedbacks = [{ title, content, createdAt: fmtVN(todayStr()) }, ...(state.data.feedbacks || [])];
+      persistModule('feedbacks');
+      render();
+      showToast('💌 Đã gửi góp ý tới Admin!');
+    }
 
-      const mergedClassReqs = Array.from(
-        new Map([...(state.data.adminClassRequests || []), ...localClassReqs, ...remoteClassReqs].map((x) => [x.id, x])).values()
-      );
-      const mergedBirthYearReqs = Array.from(
-        new Map([...(state.data.adminBirthYearRequests || []), ...localBirthYearReqs, ...remoteBirthYearReqs].map((x) => [x.id, x])).values()
-      );
+    // =========================================================================
+    // QUẢN TRỊ VIÊN DUY NHẤT (ADMIN)
+    // =========================================================================
+    function renderAdminTab() {
+      if (!isSoleAdminUser(state.user)) {
+        return `<div class="card p-6 text-xs font-bold text-red-600">Bạn không có quyền truy cập trang Quản trị viên.</div>`;
+      }
 
-      const allLocalUsers = Object.values(db.users || {}).map((r) => r.user).filter(Boolean);
-      const usersList = (stats && Array.isArray(stats.users) && stats.users.length) ? stats.users : allLocalUsers;
-      const chibiLocked = Boolean((stats && stats.config && stats.config.chibiLockedForUsers !== undefined) ? stats.config.chibiLockedForUsers : (state.config && state.config.chibiLockedForUsers));
+      const stats = state.adminStats || {};
+      const users = stats.users || [];
+      const feedbacks = stats.feedbacks || [];
+      const requests = stats.requests || [];
+      const pendingReqs = requests.filter((r) => r.status === 'pending');
 
       return `
         <div class="space-y-4 text-xs">
           <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="font-extrabold text-sm">👑 Bảng Quản trị viên tổng hợp (Admin duy nhất)</h3>
-              <p class="muted">Tổng hợp số liệu hệ thống, duyệt cấp quyền 2 mục (Mở tạo lớp &amp; Sửa năm sinh đã khóa), phản hồi góp ý và bật/tắt khóa tính năng.</p>
+              <h2 class="text-base font-extrabold">👑 Bảng điều khiển Quản trị viên duy nhất (@${esc(state.user.username)})</h2>
+              <p class="muted">Tổng hợp số liệu hệ thống, duyệt cấp quyền mở lớp Gia sư và duyệt yêu cầu sửa năm sinh.</p>
             </div>
-            <div class="flex items-center gap-2">
-              <button type="button" onclick="toggleAdminChibiLock(${!chibiLocked})" class="px-3.5 py-2 alt border b-theme font-bold">
-                ${chibiLocked ? '🔒 Chibi đang khóa (Bấm mở)' : '🔓 Chibi đang mở (Bấm khóa)'}
-              </button>
-              <button type="button" onclick="loadAdminStats()" class="btn-accent px-4 py-2 font-extrabold">↻ Đồng bộ dữ liệu Admin</button>
-            </div>
+            <button type="button" onclick="refreshAdminStatsFromCloud()" class="btn-accent px-4 py-2.5 font-extrabold">🔄 Đồng bộ dữ liệu Admin</button>
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div class="card p-4">
-              <div class="muted">Tổng tài khoản</div>
-              <div class="text-xl font-extrabold accent-text">${stats ? stats.totalUsers : usersList.length}</div>
-            </div>
-            <div class="card p-4">
-              <div class="muted">Tổng lớp học</div>
-              <div class="text-xl font-extrabold">${stats ? stats.totalClasses : (state.classes || []).length}</div>
-            </div>
-            <div class="card p-4">
-              <div class="muted">Yêu cầu mở lớp</div>
-              <div class="text-xl font-extrabold text-amber-600">${mergedClassReqs.filter((x) => x.status === 'pending').length} chờ / ${mergedClassReqs.length}</div>
-            </div>
-            <div class="card p-4">
-              <div class="muted">Yêu cầu sửa năm sinh</div>
-              <div class="text-xl font-extrabold text-emerald-600">${mergedBirthYearReqs.filter((x) => x.status === 'pending').length} chờ / ${mergedBirthYearReqs.length}</div>
-            </div>
+            <div class="card p-4"><div class="muted">Tổng tài khoản</div><div class="text-xl font-extrabold accent-text">${stats.totalUsers ?? users.length}</div></div>
+            <div class="card p-4"><div class="muted">Tổng lớp học</div><div class="text-xl font-extrabold">${stats.totalClasses ?? 0}</div></div>
+            <div class="card p-4"><div class="muted">Yêu cầu chờ duyệt</div><div class="text-xl font-extrabold text-amber-600">${pendingReqs.length}</div></div>
+            <div class="card p-4"><div class="muted">Góp ý người dùng</div><div class="text-xl font-extrabold">${feedbacks.length}</div></div>
           </div>
 
           <div class="card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">1️⃣ Cấp quyền mở tạo lớp Gia sư (Mỗi lần duyệt cấp quyền tạo 1 lớp)</h3>
-            ${mergedClassReqs.length === 0 ? `<div class="muted py-2">Chưa có yêu cầu mở lớp nào từ người dùng.</div>` : `
-              <div class="space-y-2">
-                ${mergedClassReqs.map((r) => `
-                  <div class="p-3.5 alt border b-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="space-y-0.5">
-                      <div class="font-extrabold">${esc(r.applicantName || r.ownerUsername)} <span class="muted font-normal">@${esc(r.applicantUsername || r.ownerUsername)}</span> · Năm sinh: <strong>${esc(r.birthYear)}</strong> · Vai trò: <strong>${esc(r.roleType || 'Gia sư')}</strong></div>
-                      <div>Lý do: <strong>${esc(r.reason)}</strong> · Giới hạn: <strong>1 lớp/lần duyệt</strong></div>
-                      <div class="text-[10px] muted">${esc(r.createdAt || '')} · Trạng thái: <strong>${r.status === 'approved' ? '✅ Đã cấp quyền (1 lớp Gia sư)' : r.status === 'rejected' ? '❌ Đã từ chối' : '⏳ Chờ duyệt'}</strong></div>
-                    </div>
-                    <div class="flex gap-2 shrink-0">
-                      <button type="button" onclick="reviewClassRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Cấp quyền (1 lớp)</button>
-                      <button type="button" onclick="reviewClassRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', false)" class="px-3.5 py-2 rounded-xl bg-red-600 text-white font-extrabold">Từ chối</button>
-                    </div>
+            <h3 class="font-extrabold text-sm">📋 Duyệt yêu cầu cấp quyền (Mở lớp Gia sư &amp; Sửa năm sinh)</h3>
+            ${requests.length === 0 ? `
+              <div class="p-4 alt border b-theme text-center muted">Chưa có yêu cầu nào. Hãy bấm "Đồng bộ dữ liệu Admin" để tải mới nhất từ Google Sheets.</div>
+            ` : requests.map((r) => `
+              <div class="p-3.5 alt border b-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="font-extrabold text-sm">
+                    ${r.reqType === 'birth_year' ? '🎂 Yêu cầu sửa năm sinh' : '🎓 Yêu cầu cấp quyền mở tạo 1 lớp Gia sư'}
+                    — ${esc(r.applicantName)} (@${esc(r.applicantUsername)})
                   </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
-
-          <div class="card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">2️⃣ Cấp quyền &amp; Duyệt thay đổi năm sinh đã khóa</h3>
-            ${mergedBirthYearReqs.length === 0 ? `<div class="muted py-2">Chưa có yêu cầu sửa năm sinh nào từ người dùng.</div>` : `
-              <div class="space-y-2">
-                ${mergedBirthYearReqs.map((r) => `
-                  <div class="p-3.5 alt border b-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="space-y-0.5">
-                      <div class="font-extrabold">${esc(r.applicantName || r.ownerUsername)} <span class="muted font-normal">@${esc(r.applicantUsername || r.ownerUsername)}</span> · Đổi năm sinh: <strong>${esc(r.currentBirthYear || '—')} → ${esc(r.requestedBirthYear)}</strong></div>
-                      <div>Lý do chính đáng: <strong>${esc(r.reason)}</strong></div>
-                      <div class="text-[10px] muted">${esc(r.createdAt || '')} · Trạng thái: <strong>${r.status === 'approved' ? '✅ Đã duyệt & cập nhật' : r.status === 'rejected' ? '❌ Đã từ chối' : '⏳ Chờ duyệt'}</strong></div>
-                    </div>
-                    <div class="flex gap-2 shrink-0">
-                      <button type="button" onclick="reviewBirthYearRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', ${Number(r.requestedBirthYear) || 2005}, true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Duyệt đổi năm sinh</button>
-                      <button type="button" onclick="reviewBirthYearRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', ${Number(r.requestedBirthYear) || 2005}, false)" class="px-3.5 py-2 rounded-xl bg-red-600 text-white font-extrabold">Từ chối</button>
-                    </div>
+                  ${r.reqType === 'birth_year'
+                    ? `<div>Năm sinh: <strong>${esc(r.currentValue || '—')}</strong> → <strong class="accent-text">${esc(r.requestedValue)}</strong></div>`
+                    : `<div>Vai trò đăng ký: <strong>${esc(r.roleType || 'Gia sư')}</strong></div>`}
+                  <div class="muted">Lý do: ${esc(r.reason)} · Trạng thái: <strong>${r.status === 'approved' ? '✅ Đã duyệt' : r.status === 'rejected' ? '❌ Đã từ chối' : '⏳ Chờ duyệt'}</strong></div>
+                </div>
+                ${r.status === 'pending' ? `
+                  <div class="flex gap-2 shrink-0">
+                    <button type="button" onclick="reviewAdminRequestAction('${esc(r.id)}', '${esc(r.reqType)}', '${esc(r.applicantUsername)}', '${esc(r.requestedValue)}', true)" class="px-3.5 py-2 bg-emerald-600 text-white rounded-xl font-extrabold">
+                      ${r.reqType === 'birth_year' ? '✓ Duyệt đổi năm sinh' : '✓ Cấp quyền 1 lớp'}
+                    </button>
+                    <button type="button" onclick="reviewAdminRequestAction('${esc(r.id)}', '${esc(r.reqType)}', '${esc(r.applicantUsername)}', '${esc(r.requestedValue)}', false)" class="px-3.5 py-2 bg-red-600 text-white rounded-xl font-extrabold">
+                      ✗ Từ chối
+                    </button>
                   </div>
-                `).join('')}
+                ` : ''}
               </div>
-            `}
+            `).join('')}
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="card p-5 space-y-2.5">
-              <h3 class="font-extrabold text-sm">👥 Danh sách tài khoản hệ thống (${usersList.length})</h3>
-              <div class="space-y-2 max-h-72 overflow-y-auto">
-                ${usersList.length === 0 ? `<div class="muted">Bấm "Đồng bộ dữ liệu Admin" để tải danh sách tài khoản.</div>` : usersList.map((u) => `
+              <h3 class="font-extrabold text-sm">👥 Danh sách tài khoản trên Google Sheets (${users.length})</h3>
+              <div class="space-y-1.5 max-h-72 overflow-y-auto">
+                ${users.map((u) => `
                   <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
                     <div>
-                      <div class="font-extrabold">${esc(u.name || u.username)} <span class="muted font-normal">@${esc(u.username)}</span></div>
-                      <div class="text-[11px] muted">Năm sinh: <strong>${esc(u.birthYear || '—')}</strong> · Vai trò: <strong>${esc(u.role || 'user')}</strong></div>
+                      <div class="font-extrabold">${esc(u.name)} <span class="muted font-normal">(@${esc(u.username)})</span></div>
+                      <div class="text-[11px] muted">Năm sinh: ${esc(u.birthYear || '—')} · Vai trò: <strong>${esc(u.role)}</strong></div>
                     </div>
-                    <button type="button" onclick="openOtherUserProfile('${esc(u.username)}')" class="px-2.5 py-1 rounded-xl border b-theme font-bold">Xem trang</button>
+                    <span class="text-[11px] muted">${esc(u.createdAt || '')}</span>
                   </div>
                 `).join('')}
               </div>
             </div>
 
             <div class="card p-5 space-y-2.5">
-              <h3 class="font-extrabold text-sm">💌 Góp ý &amp; Báo lỗi từ người dùng</h3>
-              <div class="space-y-2 max-h-72 overflow-y-auto">
-                ${((stats && stats.feedbacks) || state.data.feedbacks || []).length === 0 ? `<div class="muted">Chưa có góp ý nào.</div>` : ((stats && stats.feedbacks) || state.data.feedbacks || []).map((f) => `
+              <h3 class="font-extrabold text-sm">💌 Hộp thư góp ý (${feedbacks.length})</h3>
+              <div class="space-y-1.5 max-h-72 overflow-y-auto">
+                ${feedbacks.length === 0 ? `<div class="p-4 alt border b-theme muted text-center">Chưa có góp ý nào.</div>` : feedbacks.map((f) => `
                   <div class="p-3 alt border b-theme space-y-1">
-                    <div class="font-bold">${esc(f.title)} <span class="muted font-normal">(@${esc(f.authorUsername || state.user.username)})</span></div>
+                    <div class="font-extrabold">${esc(f.title)} <span class="muted font-normal">(@${esc(f.authorUsername)})</span></div>
                     <div>${esc(f.content)}</div>
-                    <div class="text-[10px] muted">${fmtVN(f.createdAt)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -3661,166 +2970,92 @@
       `;
     }
 
-    async function toggleAdminChibiLock(locked) {
-      state.config = { ...(state.config || {}), chibiLockedForUsers: Boolean(locked) };
-      if (state.adminStats) {
-        state.adminStats.config = { ...(state.adminStats.config || {}), chibiLockedForUsers: Boolean(locked) };
-      }
-      if (hasValidGasUrl()) {
-        await callAPI({ action: 'toggleChibiLock', adminUid: state.user.uid, locked: Boolean(locked) });
-      }
-      render();
-      showToast(locked ? 'Đã khóa tính năng Chibi đối với người dùng.' : 'Đã mở tính năng Chibi cho người dùng.');
-    }
-
-    async function reviewBirthYearRequest(reqId, targetUsername, requestedYear, approved) {
-      const cleanTarget = String(targetUsername || '').trim().toLowerCase();
-      const newYear = Number(requestedYear) || 2005;
-      const approveMsg = `Yêu cầu sửa năm sinh thành ${newYear} của bạn đã được Admin duyệt và cập nhật.`;
-      const rejectMsg = 'Yêu cầu sửa năm sinh của bạn bị từ chối do chưa đủ cơ sở/lý do chưa phù hợp.';
-      const finalMsg = approved ? approveMsg : rejectMsg;
-
-      const db = readLocalDB();
-      if (db.users[cleanTarget]) {
-        db.users[cleanTarget].data = db.users[cleanTarget].data || createBlankUserData(db.users[cleanTarget].user);
-        db.users[cleanTarget].data.birthYearRequests = (db.users[cleanTarget].data.birthYearRequests || []).map((r) =>
-          r.id === reqId
-            ? { ...r, status: approved ? 'approved' : 'rejected', adminMessage: finalMsg }
-            : r
-        );
-        if (approved) {
-          db.users[cleanTarget].user = { ...(db.users[cleanTarget].user || {}), birthYear: newYear };
-          db.users[cleanTarget].data.profile = {
-            ...(db.users[cleanTarget].data.profile || {}),
-            birthYear: newYear,
-          };
-        }
-        writeLocalDB(db);
-      }
-
-      if (state.user && String(state.user.username || '').toLowerCase() === cleanTarget) {
-        state.data.birthYearRequests = (state.data.birthYearRequests || []).map((r) =>
-          r.id === reqId
-            ? { ...r, status: approved ? 'approved' : 'rejected', adminMessage: finalMsg }
-            : r
-        );
-        if (approved) {
-          state.user.birthYear = newYear;
-          state.data.profile = { ...(state.data.profile || {}), birthYear: newYear };
-          persistModule('profile');
-        }
-        persistModule('birthYearRequests');
-      }
-
-      state.data.adminBirthYearRequests = (state.data.adminBirthYearRequests || []).map((r) =>
-        r.id === reqId
-          ? { ...r, status: approved ? 'approved' : 'rejected', adminMessage: finalMsg }
-          : r
-      );
-
-      if (hasValidGasUrl()) {
-        await callAPI({
-          action: 'reviewAdminRequest',
-          adminUid: state.user.uid,
-          reqId,
-          approved: Boolean(approved),
-          adminReply: finalMsg,
-        });
-      }
-
-      pushUserNotification(cleanTarget, {
-        type: 'update',
-        title: approved ? 'Đã duyệt yêu cầu sửa năm sinh' : 'Từ chối yêu cầu sửa năm sinh',
-        message: finalMsg,
+    async function refreshAdminStatsFromCloud() {
+      showToast('⏳ Đang tải dữ liệu Quản trị viên...');
+      const res = await callAPI({
+        action: 'adminStats',
+        adminUid: state.user.uid,
+        adminUsername: state.user.username,
       });
-
+      if (!res.ok) {
+        return showToast('❌ ' + (res.error || 'Không thể tải dữ liệu Admin!'));
+      }
+      state.adminStats = res;
       render();
-      showToast(approved ? `Đã duyệt và cập nhật năm sinh ${newYear} cho @${cleanTarget}!` : 'Đã gửi thông báo từ chối sửa năm sinh.');
+      showToast('✅ Đã cập nhật dữ liệu Quản trị viên!');
     }
 
-    async function reviewClassRequest(reqId, targetUsername, approved) {
-      const cleanTarget = String(targetUsername || '').trim().toLowerCase();
-      const approveMsg = 'bạn đã được cấp quyền sử dụng tính năng này, chúc bạn dạy tốt.';
-      const rejectMsg = 'xin lỗi bạn không thể sử dụng tính năng này, nếu bạn cần hãy liên hệ admin quanly_meoluoi';
-      const finalMsg = approved ? approveMsg : rejectMsg;
+    async function reviewAdminRequestAction(reqId, reqType, applicantUsername, requestedValue, approved) {
+      const res = await callAPI({
+        action: 'reviewAdminRequest',
+        adminUid: state.user.uid,
+        adminUsername: state.user.username,
+        reqId,
+        approved,
+      });
+      if (!res.ok) {
+        return showToast('❌ ' + (res.error || 'Không thể duyệt yêu cầu!'));
+      }
 
+      const cleanTarget = String(applicantUsername || '').trim().toLowerCase();
       const db = readLocalDB();
       if (db.users[cleanTarget]) {
         db.users[cleanTarget].data = db.users[cleanTarget].data || createBlankUserData(db.users[cleanTarget].user);
-        db.users[cleanTarget].data.classRequests = (db.users[cleanTarget].data.classRequests || []).map((r) =>
-          r.id === reqId
-            ? { ...r, status: approved ? 'approved' : 'rejected', adminMessage: finalMsg }
-            : r
-        );
-        if (approved) {
+        if (approved && reqType === 'birth_year') {
+          const newY = Number(requestedValue);
+          db.users[cleanTarget].user.birthYear = newY;
+          db.users[cleanTarget].data.profile.birthYear = newY;
+        } else if (approved && reqType === 'class_open') {
           db.users[cleanTarget].data.approvedClassQuota = Number(db.users[cleanTarget].data.approvedClassQuota || 0) + 1;
         }
         writeLocalDB(db);
       }
 
-      if (state.user && String(state.user.username || '').toLowerCase() === cleanTarget) {
-        state.data.classRequests = (state.data.classRequests || []).map((r) =>
-          r.id === reqId
-            ? { ...r, status: approved ? 'approved' : 'rejected', adminMessage: finalMsg }
-            : r
-        );
-        if (approved) {
-          state.data.approvedClassQuota = Number(state.data.approvedClassQuota || 0) + 1;
+      await refreshAdminStatsFromCloud();
+      showToast(approved ? '✅ Đã duyệt yêu cầu!' : 'Đã từ chối yêu cầu.');
+    }
+
+    // =========================================================================
+    // KHỞI ĐỘNG ỨNG DỤNG & BỘ ĐẾM POMODORO
+    // =========================================================================
+    setInterval(() => {
+      if (state.pomoRunning && state.pomoSec > 0) {
+        state.pomoSec--;
+        const disp = document.getElementById('pomoDisplay');
+        if (disp) {
+          const m = String(Math.floor(state.pomoSec / 60)).padStart(2, '0');
+          const s = String(state.pomoSec % 60).padStart(2, '0');
+          disp.textContent = `${m}:${s}`;
+        }
+        if (state.pomoSec === 0) {
+          state.pomoRunning = false;
+          render();
+          showToast('🎉 Hoàn thành phiên tập trung 25 phút!');
         }
       }
+    }, 1000);
 
-      state.data.adminClassRequests = (state.data.adminClassRequests || []).map((r) =>
-        r.id === reqId
-          ? { ...r, status: approved ? 'approved' : 'rejected', adminMessage: finalMsg }
-          : r
-      );
-
-      if (hasValidGasUrl()) {
-        await callAPI({
-          action: 'reviewAdminRequest',
-          adminUid: state.user.uid,
-          reqId,
-          approved: Boolean(approved),
-          adminReply: finalMsg,
-        });
-      }
-
-      pushUserNotification(cleanTarget, {
-        type: 'class',
-        title: approved ? 'Yêu cầu mở lớp được duyệt' : 'Yêu cầu mở lớp bị từ chối',
-        message: finalMsg,
-      });
-
-      render();
-      showToast(approved ? 'Đã cấp quyền tạo 1 lớp cho người dùng!' : 'Đã gửi thông báo từ chối tới người dùng.');
-    }
-
-    async function loadAdminStats() {
-      const res = await callAPI({ action: 'adminStats', adminUid: state.user.uid });
-      if (!res.ok) return showToast('❌ ' + (res.error || 'Không tải được thống kê'));
-      state.adminStats = res;
-      render();
-      showToast('✅ Đã đồng bộ dữ liệu tổng hợp cho Admin!');
-    }
-
-    (async function initApp() {
+    (function bootApp() {
       try {
-        const rawSession = localStorage.getItem(SESSION_KEY);
-        if (rawSession) {
-          const s = JSON.parse(rawSession);
+        const rawSess = localStorage.getItem(SESSION_KEY);
+        if (rawSess) {
+          const parsed = JSON.parse(rawSess);
+          const uname = parsed && parsed.username ? String(parsed.username).trim().toLowerCase() : '';
           const db = readLocalDB();
-          if (s.username && db.users[s.username]) {
-            const rec = db.users[s.username];
-            const cleanU = String(rec.user.username || '').trim().toLowerCase();
-            const enforcedRole = (String(rec.user.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanU)) ? 'admin' : 'user';
-            state.user = { ...rec.user, role: enforcedRole, isOnline: true, lastActiveAt: new Date().toISOString() };
-            state.data = { ...createBlankUserData(rec.user), ...(rec.data || {}) };
+          if (uname && db.users[uname]) {
+            const rec = db.users[uname];
+            state.user = {
+              ...rec.user,
+              role: (String(rec.user.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(uname)) ? 'admin' : 'user',
+            };
+            state.data = { ...createBlankUserData(state.user), ...(rec.data || {}) };
             state.classes = rec.classes || [];
-            setUserOnlineStatus(true);
+            if (isSoleAdminUser(state.user)) {
+              refreshAdminStatsFromCloud();
+            }
           }
         }
       } catch (e) {}
-      window.addEventListener('beforeunload', () => setUserOnlineStatus(false));
       render();
     })();
   </script>
