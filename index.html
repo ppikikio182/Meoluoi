@@ -81,7 +81,7 @@
     // =========================================================================
     // CẤU HÌNH KẾT NỐI BACKEND (Thay link /exec của Google Sheet hiện tại vào đây)
     // =========================================================================
-    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbz-dNzsqiRXQdKRMH_68ceSv8seiuCTqmO2RShInvsdzr8cU62p66dnFKhpE9ezsnSqpcg/exec';
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbzvfYlBNlWSSK3SKVoSMzG4VMw1SRydW_a4HTEI4Q2AlTLgsMMzcIxEdtX-M-Svhmsu/exec';
     const APP_VERSION_LABEL = 'v3.2';
     const SOLE_ADMIN_USERNAMES = ['quanly_meoluoi', 'admin'];
     const SESSION_KEY = 'meo_luoi_session_v12';
@@ -167,6 +167,8 @@
       notifFilter: 'all',
       notesSubTab: 'cornell',
       visionFilter: 'all',
+      visionConnectFromId: null,
+      visionDraggingId: null,
       classReqSubmittedNotice: '',
       showBirthYearReqForm: false,
       birthYearReqSubmittedNotice: '',
@@ -1634,19 +1636,62 @@
     // =========================================================================
     // TAB 5: CORNELL NOTE & VISION BOARD (TÍNH NĂNG MỚI v3.2)
     // =========================================================================
+    const CORNELL_FONT_OPTIONS = [
+      { id: 'sans', label: 'Hiện đại (Sans)', css: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
+      { id: 'serif', label: 'Cổ điển (Serif)', css: 'Georgia, "Times New Roman", serif' },
+      { id: 'mono', label: 'Kỹ thuật (Mono)', css: '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace' },
+      { id: 'hand', label: 'Viết tay (Cursive)', css: '"Comic Sans MS", "Chalkboard SE", "Marker Felt", cursive' },
+    ];
+    const CORNELL_COLOR_OPTIONS = [
+      { id: 'default', label: 'Mặc định', hex: 'inherit' },
+      { id: 'indigo', label: 'Xanh Indigo', hex: '#4f46e5' },
+      { id: 'emerald', label: 'Xanh Lá', hex: '#059669' },
+      { id: 'rose', label: 'Đỏ Hồng', hex: '#e11d48' },
+      { id: 'amber', label: 'Nâu Vàng', hex: '#b45309' },
+      { id: 'sky', label: 'Xanh Biển', hex: '#0284c7' },
+    ];
+
+    function getCornellFontCss(fontId) {
+      const found = CORNELL_FONT_OPTIONS.find((f) => f.id === fontId);
+      return found ? found.css : CORNELL_FONT_OPTIONS[0].css;
+    }
+
+    function getCornellColorHex(colorId) {
+      const found = CORNELL_COLOR_OPTIONS.find((c) => c.id === colorId);
+      return found ? found.hex : 'inherit';
+    }
+
     function renderNotesTab() {
       const sub = state.notesSubTab || 'cornell';
       const notes = state.data.notes || [];
-      const visions = state.data.visionBoard || [];
-      const vFilter = state.visionFilter || 'all';
-      const filteredVisions = vFilter === 'all' ? visions : visions.filter((v) => v.category === vFilter);
+      const rawVisions = state.data.visionBoard || [];
+      const visions = rawVisions.map((v, idx) => ({
+        ...v,
+        x: typeof v.x === 'number' ? v.x : (16 + (idx % 3) * 32),
+        y: typeof v.y === 'number' ? v.y : (22 + Math.floor(idx / 3) * 38),
+        links: Array.isArray(v.links) ? v.links : [],
+      }));
+
+      const edgePairs = [];
+      const seenPair = new Set();
+      visions.forEach((v) => {
+        (v.links || []).forEach((targetId) => {
+          const target = visions.find((t) => t.id === targetId);
+          if (!target || target.id === v.id) return;
+          const key = [v.id, target.id].sort().join('__');
+          if (!seenPair.has(key)) {
+            seenPair.add(key);
+            edgePairs.push({ from: v, to: target, key });
+          }
+        });
+      });
 
       return `
         <div class="space-y-4 text-xs">
           <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base font-extrabold">📓 Cornell Note &amp; 🎯 Vision Board (${esc(APP_VERSION_LABEL)})</h2>
-              <p class="muted">Ghi chép bài học theo phương pháp Cornell 3 phần chuẩn và xây dựng bảng tầm nhìn mục tiêu dài hạn.</p>
+              <p class="muted">Ghi chép Cornell Note tùy chọn Font &amp; màu chữ, hoặc dán ảnh lên bảng Vision Board nối dây đỏ trực quan.</p>
             </div>
             <div class="flex gap-1.5 p-1 alt border b-theme">
               <button type="button" onclick="state.notesSubTab='cornell'; render()" class="px-4 py-2 rounded-xl font-extrabold ${sub === 'cornell' ? 'btn-accent' : 'muted'}">
@@ -1663,14 +1708,34 @@
               <form onsubmit="addCornellNoteSubmit(event)" class="lg:col-span-6 card p-5 space-y-3 h-fit">
                 <div class="flex items-center justify-between">
                   <h3 class="font-extrabold text-sm">✍️ Tạo trang Cornell Note mới</h3>
-                  <span class="px-2.5 py-0.5 rounded-full alt border b-theme text-[10px] font-bold accent-text">Chuẩn 3 vùng Cornell</span>
+                  <span class="px-2.5 py-0.5 rounded-full alt border b-theme text-[10px] font-bold accent-text">Tùy chỉnh Font &amp; Màu chữ</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input id="cnTitle" required placeholder="Chủ đề / Tiêu đề bài học *" class="sm:col-span-2 px-3 py-2 alt border b-theme outline-none font-bold" />
                   <input id="cnSubject" placeholder="Môn học (Toán, Anh...)" class="px-3 py-2 alt border b-theme outline-none font-semibold" />
                 </div>
 
-                <div class="border b-theme rounded-2xl overflow-hidden">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 alt border b-theme">
+                  <div>
+                    <label class="block text-[11px] font-bold muted mb-1">🔤 Kiểu Font chữ</label>
+                    <select id="cnFont" onchange="previewCornellEditorStyle()" class="w-full px-2.5 py-1.5 card border b-theme font-bold outline-none">
+                      ${CORNELL_FONT_OPTIONS.map((f) => `<option value="${f.id}">${f.label}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold muted mb-1">🎨 Màu chữ nội dung</label>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <input type="hidden" id="cnColor" value="default" />
+                      ${CORNELL_COLOR_OPTIONS.map((c, idx) => `
+                        <button type="button" data-cn-color="${c.id}" onclick="selectCornellColor('${c.id}')" title="${c.label}" class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[10px] font-extrabold ${idx === 0 ? 'border-slate-900 scale-110' : 'border-transparent'}" style="background:${c.hex === 'inherit' ? '#64748b' : c.hex}; color:#fff;">
+                          ${c.hex === 'inherit' ? 'A' : ''}
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+
+                <div id="cnEditorBox" class="border b-theme rounded-2xl overflow-hidden">
                   <div class="grid grid-cols-1 sm:grid-cols-12 border-b b-theme">
                     <div class="sm:col-span-4 p-3 alt border-b sm:border-b-0 sm:border-r b-theme space-y-1">
                       <label class="block font-extrabold accent-text">1. Cột Gợi ý / Từ khóa</label>
@@ -1692,113 +1757,146 @@
 
               <div class="lg:col-span-6 space-y-3">
                 ${notes.length === 0 ? `
-                  <div class="card p-8 text-center muted">Chưa có trang Cornell Note nào. Hãy tạo trang ghi chú đầu tiên ở cột bên trái!</div>
-                ` : notes.map((n) => `
-                  <div class="card p-4 space-y-2.5">
-                    <div class="flex items-start justify-between gap-2 border-b b-theme pb-2">
-                      <div>
-                        <div class="font-extrabold text-sm">${esc(n.title)}</div>
-                        <div class="text-[11px] muted">${n.subject ? `<span class="accent-text font-bold">${esc(n.subject)}</span> · ` : ''}${fmtVN(n.date)}</div>
+                  <div class="card p-8 text-center muted">Chưa có trang Cornell Note nào. Hãy chọn Font chữ, màu chữ và tạo trang ghi chú đầu tiên ở cột bên trái!</div>
+                ` : notes.map((n) => {
+                  const fontCss = getCornellFontCss(n.fontFamily);
+                  const colorHex = getCornellColorHex(n.textColor);
+                  return `
+                    <div class="card p-4 space-y-2.5" style="font-family:${esc(fontCss)}; color:${esc(colorHex)};">
+                      <div class="flex items-start justify-between gap-2 border-b b-theme pb-2">
+                        <div>
+                          <div class="font-extrabold text-sm">${esc(n.title)}</div>
+                          <div class="text-[11px] muted">${n.subject ? `<span class="accent-text font-bold">${esc(n.subject)}</span> · ` : ''}${fmtVN(n.date)}</div>
+                        </div>
+                        <button type="button" onclick="deleteCornellNote('${esc(n.id)}')" class="px-2.5 py-1 alt border b-theme text-red-600 font-bold" style="font-family:sans-serif;">Xóa</button>
                       </div>
-                      <button type="button" onclick="deleteCornellNote('${esc(n.id)}')" class="px-2.5 py-1 alt border b-theme text-red-600 font-bold">Xóa</button>
+                      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div class="sm:col-span-4 p-2.5 alt border b-theme">
+                          <div class="text-[10px] font-extrabold accent-text mb-1" style="font-family:sans-serif;">GỢI Ý / TỪ KHÓA</div>
+                          <div class="whitespace-pre-line leading-relaxed">${esc(n.cues || '—')}</div>
+                        </div>
+                        <div class="sm:col-span-8 p-2.5 alt border b-theme">
+                          <div class="text-[10px] font-extrabold muted mb-1" style="font-family:sans-serif;">NỘI DUNG CHÍNH</div>
+                          <div class="whitespace-pre-line leading-relaxed">${esc(n.content || '')}</div>
+                        </div>
+                      </div>
+                      ${n.summary ? `
+                        <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                          <div class="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 mb-0.5" style="font-family:sans-serif;">TÓM TẮT CUỐI TRANG</div>
+                          <div class="leading-relaxed">${esc(n.summary)}</div>
+                        </div>
+                      ` : ''}
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <div class="sm:col-span-4 p-2.5 alt border b-theme">
-                        <div class="text-[10px] font-extrabold accent-text mb-1">GỢI Ý / TỪ KHÓA</div>
-                        <div class="whitespace-pre-line leading-relaxed">${esc(n.cues || '—')}</div>
-                      </div>
-                      <div class="sm:col-span-8 p-2.5 alt border b-theme">
-                        <div class="text-[10px] font-extrabold muted mb-1">NỘI DUNG CHÍNH</div>
-                        <div class="whitespace-pre-line leading-relaxed">${esc(n.content || '')}</div>
-                      </div>
-                    </div>
-                    ${n.summary ? `
-                      <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-                        <div class="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 mb-0.5">TÓM TẮT CUỐI TRANG</div>
-                        <div class="leading-relaxed">${esc(n.summary)}</div>
-                      </div>
-                    ` : ''}
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>
             </div>
           ` : `
             <div class="space-y-4">
               <form onsubmit="addVisionCardSubmit(event)" class="card p-5 space-y-3">
-                <h3 class="font-extrabold text-sm">🎯 Thêm mục tiêu mới lên Vision Board</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                  <input id="vbTitle" required placeholder="Mục tiêu mơ ước (VD: Đạt IELTS 7.5) *" class="sm:col-span-2 px-3 py-2 alt border b-theme outline-none font-bold" />
-                  <select id="vbCat" class="px-3 py-2 alt border b-theme outline-none font-bold">
-                    <option value="Học tập">📚 Học tập</option>
-                    <option value="Sự nghiệp">💼 Sự nghiệp</option>
-                    <option value="Tài chính">💰 Tài chính</option>
-                    <option value="Sức khỏe">🏃 Sức khỏe</option>
-                    <option value="Cá nhân">🌟 Cá nhân</option>
-                  </select>
-                  <input id="vbDeadline" type="date" class="px-3 py-2 alt border b-theme outline-none font-bold" />
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="font-extrabold text-sm">📌 Dán ảnh &amp; Ghim thẻ lên Bảng Vision Board</h3>
+                  <span class="text-[11px] muted">Kéo thả các thẻ trên bảng và bấm <strong>🧵 Nối dây đỏ</strong> để liên kết các mục tiêu!</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <input id="vbAffirmation" placeholder="Câu khẳng định truyền động lực (Affirmation)..." class="sm:col-span-2 px-3 py-2 alt border b-theme outline-none" />
-                  <div class="flex gap-2">
-                    <select id="vbColor" class="flex-1 px-3 py-2 alt border b-theme outline-none font-bold">
-                      <option value="indigo">💜 Tím Indigo</option>
-                      <option value="emerald">💚 Xanh Ngọc</option>
-                      <option value="amber">🧡 Vàng Nắng</option>
-                      <option value="rose">💗 Hồng Phấn</option>
-                    </select>
-                    <button class="btn-accent px-4 py-2 font-extrabold shrink-0">+ Ghim</button>
+                  <input id="vbTitle" required placeholder="Tiêu đề thẻ mục tiêu (VD: Đỗ Đại học mơ ước) *" class="px-3 py-2 alt border b-theme outline-none font-bold" />
+                  <input id="vbImageUrl" placeholder="Dán link ảnh (https://...) hoặc chọn ảnh bên cạnh..." class="px-3 py-2 alt border b-theme outline-none" />
+                  <label class="px-3 py-2 alt border b-theme font-bold cursor-pointer flex items-center justify-center gap-1.5 hover:border-indigo-500">
+                    <span>🖼️ Chọn ảnh từ máy</span>
+                    <input id="vbImageFile" type="file" accept="image/*" onchange="handleVisionImagePick(event)" class="hidden" />
+                  </label>
+                </div>
+                <input type="hidden" id="vbImageData" value="" />
+                <div id="vbPreviewBar" class="hidden p-2.5 alt border b-theme flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5">
+                    <img id="vbPreviewImg" src="" alt="Preview" class="w-12 h-12 rounded-xl object-cover border b-theme" />
+                    <span class="font-bold text-emerald-600">✓ Đã sẵn sàng dán ảnh lên bảng!</span>
                   </div>
+                  <button type="button" onclick="clearVisionImagePick()" class="px-2.5 py-1 card border b-theme text-red-600 font-bold">Gỡ ảnh</button>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2.5">
+                  <input id="vbAffirmation" placeholder="Ghi chú / Câu khẳng định truyền động lực dán dưới ảnh..." class="flex-1 px-3 py-2 alt border b-theme outline-none" />
+                  <button class="btn-accent px-5 py-2 font-extrabold shrink-0">📌 Ghim lên bảng</button>
                 </div>
               </form>
 
-              <div class="flex flex-wrap gap-1.5">
-                ${['all', 'Học tập', 'Sự nghiệp', 'Tài chính', 'Sức khỏe', 'Cá nhân'].map((cat) => `
-                  <button type="button" onclick="state.visionFilter='${cat}'; render()" class="px-3 py-1.5 rounded-xl font-bold ${vFilter === cat ? 'btn-accent' : 'card'}">
-                    ${cat === 'all' ? `Tất cả (${visions.length})` : cat}
-                  </button>
-                `).join('')}
-              </div>
+              ${state.visionConnectFromId ? `
+                <div class="p-3 rounded-2xl bg-red-600 text-white flex flex-wrap items-center justify-between gap-2 font-extrabold">
+                  <span>🧵 Đang chọn thẻ nguồn — Hãy bấm nút "Nối tới đây" trên thẻ mục tiêu thứ 2 để nối dây đỏ!</span>
+                  <button type="button" onclick="state.visionConnectFromId=null; render()" class="px-3 py-1 rounded-xl bg-white text-red-600">Hủy nối dây</button>
+                </div>
+              ` : ''}
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                ${filteredVisions.length === 0 ? `
-                  <div class="col-span-full card p-8 text-center muted">Chưa có thẻ tầm nhìn nào. Hãy ghim mục tiêu lớn của bạn lên Vision Board!</div>
-                ` : filteredVisions.map((v) => {
-                  const pct = Math.max(0, Math.min(100, Number(v.progress) || 0));
-                  const badgeMap = {
-                    indigo: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30',
-                    emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-                    amber: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
-                    rose: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
-                  };
-                  const badgeCls = badgeMap[v.color] || badgeMap.indigo;
-                  return `
-                    <div class="card p-4 flex flex-col justify-between space-y-3 ${pct >= 100 ? 'ring-2 ring-emerald-500' : ''}">
-                      <div class="space-y-2">
-                        <div class="flex items-center justify-between gap-2">
-                          <span class="px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold ${badgeCls}">${esc(v.category || 'Mục tiêu')}</span>
-                          <button type="button" onclick="deleteVisionCard('${esc(v.id)}')" class="text-muted hover:text-red-600 font-bold">✕</button>
-                        </div>
-                        <div class="font-extrabold text-sm">${esc(v.title)}</div>
-                        ${v.affirmation ? `<div class="p-2.5 alt border b-theme italic leading-relaxed">“${esc(v.affirmation)}”</div>` : ''}
-                        ${v.deadline ? `<div class="text-[11px] muted">⏳ Mốc hoàn thành: <strong>${fmtVN(v.deadline)}</strong></div>` : ''}
-                      </div>
+              <div class="card p-3 sm:p-4 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <div class="font-extrabold text-sm">🧶 Bảng ghim Vision Board (${visions.length} thẻ · ${edgePairs.length} dây đỏ)</div>
+                  ${edgePairs.length > 0 ? `<button type="button" onclick="clearAllVisionRedStrings()" class="px-3 py-1 alt border b-theme text-red-600 font-bold">✂️ Gỡ tất cả dây đỏ</button>` : ''}
+                </div>
 
-                      <div class="space-y-1.5 pt-2 border-t b-theme">
-                        <div class="flex justify-between text-[11px] font-extrabold">
-                          <span>${pct >= 100 ? '🎉 Đã chinh phục!' : 'Tiến độ thực hiện'}</span>
-                          <span class="accent-text">${pct}%</span>
-                        </div>
-                        <div class="w-full h-2 alt overflow-hidden border b-theme">
-                          <div class="h-full transition-all" style="width:${pct}%; background:var(--accent)"></div>
-                        </div>
-                        <div class="flex gap-1.5 pt-1">
-                          <button type="button" onclick="stepVisionProgress('${esc(v.id)}', 25)" class="flex-1 py-1.5 alt border b-theme font-bold">+25%</button>
-                          <button type="button" onclick="stepVisionProgress('${esc(v.id)}', 100)" class="flex-1 py-1.5 btn-accent font-extrabold">${pct >= 100 ? '✓ Đạt' : 'Hoàn tất 100%'}</button>
-                        </div>
-                      </div>
+                <div id="visionCanvasBoard"
+                  onpointermove="onVisionBoardPointerMove(event)"
+                  onpointerup="onVisionBoardPointerUp(event)"
+                  onpointercancel="onVisionBoardPointerUp(event)"
+                  class="relative w-full h-[540px] sm:h-[600px] rounded-2xl border-2 border-dashed border-amber-700/35 overflow-hidden select-none touch-none"
+                  style="background-color:#f3e7d3; background-image: radial-gradient(rgba(146,64,14,0.16) 1px, transparent 1px); background-size: 18px 18px;">
+
+                  <svg class="absolute inset-0 w-full h-full pointer-events-none z-10" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    ${edgePairs.map((edge) => `
+                      <line x1="${edge.from.x}" y1="${edge.from.y}" x2="${edge.to.x}" y2="${edge.to.y}"
+                        stroke="#dc2626" stroke-width="0.65" stroke-linecap="round" />
+                      <circle cx="${edge.from.x}" cy="${edge.from.y}" r="0.9" fill="#991b1b" />
+                      <circle cx="${edge.to.x}" cy="${edge.to.y}" r="0.9" fill="#991b1b" />
+                    `).join('')}
+                  </svg>
+
+                  ${visions.length === 0 ? `
+                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-amber-950/70">
+                      <div class="text-4xl mb-2">📌</div>
+                      <div class="font-extrabold text-sm">Bảng ghim đang trống</div>
+                      <div class="max-w-sm mt-1">Hãy tải ảnh lên hoặc nhập tiêu đề mục tiêu ở khung phía trên để ghim lên bảng và nối dây đỏ giữa các ước mơ của bạn!</div>
                     </div>
-                  `;
-                }).join('')}
+                  ` : visions.map((v, idx) => {
+                    const isConnectingSource = state.visionConnectFromId === v.id;
+                    const isConnectingMode = Boolean(state.visionConnectFromId && state.visionConnectFromId !== v.id);
+                    const tilt = (idx % 2 === 0 ? -1.5 : 1.5);
+                    return `
+                      <div data-vision-card="${esc(v.id)}"
+                        onpointerdown="startVisionCardDrag(event, '${esc(v.id)}')"
+                        style="left:${v.x}%; top:${v.y}%; transform: translate(-50%, -50%) rotate(${tilt}deg);"
+                        class="absolute z-20 w-44 sm:w-52 bg-white text-slate-900 rounded-xl shadow-lg border-2 ${isConnectingSource ? 'border-red-600 ring-4 ring-red-500/30' : 'border-amber-900/20'} p-2.5 cursor-grab active:cursor-grabbing">
+                        <div class="flex items-center justify-between gap-1 mb-1.5">
+                          <span class="inline-block w-3.5 h-3.5 rounded-full bg-red-600 shadow border border-white" title="Đinh ghim đỏ"></span>
+                          <span class="text-[10px] font-bold text-slate-400">Kéo để di chuyển</span>
+                          <button type="button" onpointerdown="event.stopPropagation()" onclick="deleteVisionCard('${esc(v.id)}')" class="text-slate-400 hover:text-red-600 font-extrabold px-1">✕</button>
+                        </div>
+
+                        ${v.imageUrl ? `
+                          <div class="w-full h-24 sm:h-28 rounded-lg overflow-hidden bg-slate-100 mb-2 border border-slate-200">
+                            <img src="${esc(v.imageUrl)}" alt="${esc(v.title)}" class="w-full h-full object-cover pointer-events-none" />
+                          </div>
+                        ` : ''}
+
+                        <div class="font-extrabold text-xs leading-snug text-slate-900">${esc(v.title)}</div>
+                        ${v.affirmation ? `<div class="text-[11px] italic text-slate-600 mt-1 leading-snug">“${esc(v.affirmation)}”</div>` : ''}
+
+                        <div class="mt-2 pt-1.5 border-t border-slate-200 flex items-center justify-between gap-1" onpointerdown="event.stopPropagation()">
+                          ${isConnectingMode ? `
+                            <button type="button" onclick="toggleVisionRedString('${esc(v.id)}')" class="w-full py-1 rounded-lg bg-red-600 text-white text-[11px] font-extrabold">
+                              🧵 Nối tới đây
+                            </button>
+                          ` : `
+                            <button type="button" onclick="toggleVisionRedString('${esc(v.id)}')" class="flex-1 py-1 rounded-lg ${isConnectingSource ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 border border-red-200'} text-[10px] font-extrabold">
+                              ${isConnectingSource ? 'Đang chọn...' : '🧵 Nối dây đỏ'}
+                            </button>
+                            ${(v.links && v.links.length > 0) ? `
+                              <button type="button" onclick="unlinkVisionCard('${esc(v.id)}')" title="Gỡ dây khỏi thẻ này" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold">✂️</button>
+                            ` : ''}
+                          `}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
               </div>
             </div>
           `}
@@ -1806,10 +1904,35 @@
       `;
     }
 
+    function selectCornellColor(colorId) {
+      const hidden = document.getElementById('cnColor');
+      if (hidden) hidden.value = colorId;
+      document.querySelectorAll('[data-cn-color]').forEach((btn) => {
+        const isSel = btn.getAttribute('data-cn-color') === colorId;
+        btn.classList.toggle('border-slate-900', isSel);
+        btn.classList.toggle('scale-110', isSel);
+        btn.classList.toggle('border-transparent', !isSel);
+      });
+      previewCornellEditorStyle();
+    }
+
+    function previewCornellEditorStyle() {
+      const fontSel = document.getElementById('cnFont');
+      const colorInp = document.getElementById('cnColor');
+      const box = document.getElementById('cnEditorBox');
+      if (!box) return;
+      const fontCss = getCornellFontCss(fontSel ? fontSel.value : 'sans');
+      const colorHex = getCornellColorHex(colorInp ? colorInp.value : 'default');
+      box.style.fontFamily = fontCss;
+      box.style.color = colorHex;
+    }
+
     function addCornellNoteSubmit(e) {
       e.preventDefault();
       const title = document.getElementById('cnTitle').value.trim();
       const subject = document.getElementById('cnSubject').value.trim();
+      const fontFamily = (document.getElementById('cnFont') && document.getElementById('cnFont').value) || 'sans';
+      const textColor = (document.getElementById('cnColor') && document.getElementById('cnColor').value) || 'default';
       const cues = document.getElementById('cnCues').value.trim();
       const content = document.getElementById('cnNotes').value.trim();
       const summary = document.getElementById('cnSummary').value.trim();
@@ -1819,6 +1942,8 @@
         id: 'cn_' + Date.now(),
         title,
         subject,
+        fontFamily,
+        textColor,
         cues,
         content,
         summary,
@@ -1826,7 +1951,7 @@
       }, ...(state.data.notes || [])];
       persistModule('notes');
       render();
-      showToast('📓 Đã lưu trang Cornell Note mới!');
+      showToast('📓 Đã lưu trang Cornell Note với Font & màu chữ đã chọn!');
     }
 
     function deleteCornellNote(id) {
@@ -1836,46 +1961,154 @@
       showToast('Đã xóa trang ghi chú.');
     }
 
+    function handleVisionImagePick(e) {
+      const file = e.target && e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxSide = 480;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          const hidden = document.getElementById('vbImageData');
+          const bar = document.getElementById('vbPreviewBar');
+          const prev = document.getElementById('vbPreviewImg');
+          if (hidden) hidden.value = dataUrl;
+          if (prev) prev.src = dataUrl;
+          if (bar) bar.classList.remove('hidden');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearVisionImagePick() {
+      const hidden = document.getElementById('vbImageData');
+      const fileInp = document.getElementById('vbImageFile');
+      const bar = document.getElementById('vbPreviewBar');
+      if (hidden) hidden.value = '';
+      if (fileInp) fileInp.value = '';
+      if (bar) bar.classList.add('hidden');
+    }
+
     function addVisionCardSubmit(e) {
       e.preventDefault();
       const title = document.getElementById('vbTitle').value.trim();
-      const category = document.getElementById('vbCat').value || 'Học tập';
-      const deadline = document.getElementById('vbDeadline').value || '';
+      const urlInput = document.getElementById('vbImageUrl').value.trim();
+      const fileData = (document.getElementById('vbImageData') && document.getElementById('vbImageData').value) || '';
       const affirmation = document.getElementById('vbAffirmation').value.trim();
-      const color = document.getElementById('vbColor').value || 'indigo';
+      const imageUrl = fileData || urlInput;
       if (!title) return;
+
+      const count = (state.data.visionBoard || []).length;
+      const x = 18 + (count % 3) * 31;
+      const y = 24 + (Math.floor(count / 3) % 2) * 42;
 
       state.data.visionBoard = [{
         id: 'vb_' + Date.now(),
         title,
-        category,
-        deadline,
+        imageUrl,
         affirmation,
-        color,
-        progress: 0,
+        x,
+        y,
+        links: [],
         createdAt: todayStr(),
       }, ...(state.data.visionBoard || [])];
       persistModule('visionBoard');
       render();
-      showToast('🎯 Đã ghim mục tiêu mới lên Vision Board!');
+      showToast('📌 Đã ghim thẻ lên bảng Vision Board!');
     }
 
-    function stepVisionProgress(id, deltaOrFull) {
+    function toggleVisionRedString(cardId) {
+      if (!state.visionConnectFromId) {
+        state.visionConnectFromId = cardId;
+        render();
+        return;
+      }
+      if (state.visionConnectFromId === cardId) {
+        state.visionConnectFromId = null;
+        render();
+        return;
+      }
+      const fromId = state.visionConnectFromId;
+      state.visionConnectFromId = null;
       state.data.visionBoard = (state.data.visionBoard || []).map((v) => {
-        if (v.id !== id) return v;
-        const cur = Number(v.progress) || 0;
-        const next = deltaOrFull === 100 ? 100 : Math.min(100, cur + deltaOrFull);
-        return { ...v, progress: next };
+        const links = Array.isArray(v.links) ? [...v.links] : [];
+        if (v.id === fromId && !links.includes(cardId)) links.push(cardId);
+        if (v.id === cardId && !links.includes(fromId)) links.push(fromId);
+        return { ...v, links };
       });
       persistModule('visionBoard');
       render();
-      showToast('Đã cập nhật tiến độ Vision Board!');
+      showToast('🧵 Đã nối dây đỏ giữa 2 mục tiêu!');
+    }
+
+    function unlinkVisionCard(cardId) {
+      state.data.visionBoard = (state.data.visionBoard || []).map((v) => {
+        const links = (Array.isArray(v.links) ? v.links : []).filter((id) => id !== cardId);
+        return v.id === cardId ? { ...v, links: [] } : { ...v, links };
+      });
+      persistModule('visionBoard');
+      render();
+      showToast('✂️ Đã gỡ dây đỏ khỏi thẻ.');
+    }
+
+    function clearAllVisionRedStrings() {
+      state.visionConnectFromId = null;
+      state.data.visionBoard = (state.data.visionBoard || []).map((v) => ({ ...v, links: [] }));
+      persistModule('visionBoard');
+      render();
+      showToast('✂️ Đã gỡ toàn bộ dây đỏ trên bảng.');
+    }
+
+    function startVisionCardDrag(e, cardId) {
+      if (e.button !== undefined && e.button !== 0) return;
+      state.visionDraggingId = cardId;
+    }
+
+    function onVisionBoardPointerMove(e) {
+      if (!state.visionDraggingId) return;
+      const board = document.getElementById('visionCanvasBoard');
+      if (!board) return;
+      const rect = board.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const pctX = Math.max(10, Math.min(90, ((e.clientX - rect.left) / rect.width) * 100));
+      const pctY = Math.max(14, Math.min(86, ((e.clientY - rect.top) / rect.height) * 100));
+
+      state.data.visionBoard = (state.data.visionBoard || []).map((v) =>
+        v.id === state.visionDraggingId ? { ...v, x: Math.round(pctX * 10) / 10, y: Math.round(pctY * 10) / 10 } : v
+      );
+      const cardEl = board.querySelector(`[data-vision-card="${state.visionDraggingId}"]`);
+      if (cardEl) {
+        cardEl.style.left = pctX + '%';
+        cardEl.style.top = pctY + '%';
+      }
+    }
+
+    function onVisionBoardPointerUp() {
+      if (!state.visionDraggingId) return;
+      state.visionDraggingId = null;
+      persistModule('visionBoard');
+      render();
     }
 
     function deleteVisionCard(id) {
-      state.data.visionBoard = (state.data.visionBoard || []).filter((v) => v.id !== id);
+      if (state.visionConnectFromId === id) state.visionConnectFromId = null;
+      state.data.visionBoard = (state.data.visionBoard || [])
+        .filter((v) => v.id !== id)
+        .map((v) => ({
+          ...v,
+          links: (Array.isArray(v.links) ? v.links : []).filter((tid) => tid !== id),
+        }));
       persistModule('visionBoard');
       render();
+      showToast('Đã gỡ thẻ khỏi bảng Vision Board.');
     }
 
     // =========================================================================
