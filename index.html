@@ -905,7 +905,7 @@
 
     async function handleLoginSubmit(e) {
       e.preventDefault();
-      const cleanUser = document.getElementById('loginUser').value.trim().toLowerCase().replace(/^@+/, '');
+      const cleanUser = document.getElementById('loginUser').value.trim().toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_.-]/g, '');
       const pass = document.getElementById('loginPass').value;
       if (!cleanUser) return showToast('Vui lòng nhập ID / Username.');
 
@@ -915,54 +915,63 @@
       if (hasValidGasUrl()) {
         showToast('⏳ Đang đăng nhập...');
         const res = await callAPI({ action: 'login', username: cleanUser, password: pass });
-        if (!res.ok) {
-          return showToast('❌ ' + (res.error || 'Sai ID hoặc mật khẩu trên Google Sheets!'));
-        }
-        const remoteUser = res.user || {};
-        const enforcedRole = (String(remoteUser.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user';
-        state.user = {
-          ...remoteUser,
-          username: cleanUser,
-          role: enforcedRole,
-          recoveryCode: remoteUser.recoveryCode || generateAccountRecoveryCode(cleanUser),
-        };
-        const blank = createBlankUserData(state.user);
-        const mods = res.modules || {};
-        const localData = (rec && rec.data) || {};
-        state.data = {
-          ...blank,
-          ...localData,
-          ...mods,
-          theme: { ...blank.theme, ...(localData.theme || {}), ...(mods.theme || {}) },
-          profile: {
-            ...blank.profile,
-            ...(localData.profile || {}),
-            ...(mods.profile || {}),
-            publicFields: {
-              ...DEFAULT_PUBLIC_FIELDS,
-              ...((localData.profile && localData.profile.publicFields) || {}),
-              ...((mods.profile && mods.profile.publicFields) || {}),
+        if (res && res.ok) {
+          const remoteUser = res.user || {};
+          const enforcedRole = (String(remoteUser.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user';
+          state.user = {
+            ...remoteUser,
+            username: cleanUser,
+            role: enforcedRole,
+            recoveryCode: remoteUser.recoveryCode || generateAccountRecoveryCode(cleanUser),
+          };
+          const blank = createBlankUserData(state.user);
+          const mods = res.modules || {};
+          const localData = (rec && rec.data) || {};
+          state.data = {
+            ...blank,
+            ...localData,
+            ...mods,
+            theme: { ...blank.theme, ...(localData.theme || {}), ...(mods.theme || {}) },
+            profile: {
+              ...blank.profile,
+              ...(localData.profile || {}),
+              ...(mods.profile || {}),
+              publicFields: {
+                ...DEFAULT_PUBLIC_FIELDS,
+                ...((localData.profile && localData.profile.publicFields) || {}),
+                ...((mods.profile && mods.profile.publicFields) || {}),
+              },
             },
-          },
-          expQuests: Array.isArray(mods.expQuests) && mods.expQuests.length ? mods.expQuests : (Array.isArray(localData.expQuests) && localData.expQuests.length ? localData.expQuests : blank.expQuests),
-          visionBoard: Array.isArray(mods.visionBoard) ? mods.visionBoard : (Array.isArray(localData.visionBoard) ? localData.visionBoard : []),
-          tuitionPaidMap: { ...(blank.tuitionPaidMap || {}), ...(localData.tuitionPaidMap || {}), ...(mods.tuitionPaidMap || {}) },
-          notifications: Array.isArray(mods.notifications) ? mods.notifications : (Array.isArray(localData.notifications) ? localData.notifications : blank.notifications),
-        };
-        const clsRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
-        state.classes = (clsRes && clsRes.ok && Array.isArray(clsRes.classes)) ? clsRes.classes : ((rec && rec.classes) || []);
-        ensureSystemUpdateNotification();
-        saveCurrentSessionToLocalDB();
-        await syncMyLeaderboardScore();
-        await syncSocialAndLeaderboardFromCloud(true);
-        applyTheme();
-        render();
-        return showToast(`🎉 Chào mừng ${state.user.name} quay lại Mèo Lười ${APP_VERSION_LABEL}!`);
+            expQuests: Array.isArray(mods.expQuests) && mods.expQuests.length ? mods.expQuests : (Array.isArray(localData.expQuests) && localData.expQuests.length ? localData.expQuests : blank.expQuests),
+            visionBoard: Array.isArray(mods.visionBoard) ? mods.visionBoard : (Array.isArray(localData.visionBoard) ? localData.visionBoard : []),
+            tuitionPaidMap: { ...(blank.tuitionPaidMap || {}), ...(localData.tuitionPaidMap || {}), ...(mods.tuitionPaidMap || {}) },
+            notifications: Array.isArray(mods.notifications) ? mods.notifications : (Array.isArray(localData.notifications) ? localData.notifications : blank.notifications),
+          };
+          const clsRes = await callAPI({ action: 'listClasses', uid: state.user.uid });
+          state.classes = (clsRes && clsRes.ok && Array.isArray(clsRes.classes)) ? clsRes.classes : ((rec && rec.classes) || []);
+          ensureSystemUpdateNotification();
+          saveCurrentSessionToLocalDB();
+          await syncMyLeaderboardScore();
+          await syncSocialAndLeaderboardFromCloud(true);
+          if (enforcedRole === 'admin') {
+            loadAdminStatsFromCloud();
+          }
+          applyTheme();
+          render();
+          return showToast(`🎉 Chào mừng ${state.user.name} quay lại Mèo Lười ${APP_VERSION_LABEL}!`);
+        }
+        if (!rec) {
+          return showToast('❌ ' + ((res && res.error) || 'Sai ID hoặc mật khẩu trên Google Sheets!'));
+        }
       }
 
       if (!rec) return showToast('Tài khoản chưa tồn tại trên thiết bị này.');
+      if (rec.pass && pass && String(rec.pass) !== String(pass)) {
+        return showToast('❌ Sai mật khẩu tài khoản!');
+      }
       const blank = createBlankUserData(rec.user);
-      state.user = { ...rec.user, role: SOLE_ADMIN_USERNAMES.includes(cleanUser) ? 'admin' : (rec.user.role || 'user') };
+      const enforcedRole = (String(rec.user.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user';
+      state.user = { ...rec.user, username: cleanUser, role: enforcedRole };
       state.data = { ...blank, ...(rec.data || {}) };
       state.classes = rec.classes || [];
       ensureSystemUpdateNotification();
@@ -1134,6 +1143,9 @@
       }
       if (['leaderboard', 'friends', 'messages'].includes(tabId)) {
         syncSocialAndLeaderboardFromCloud(true);
+      }
+      if (tabId === 'admin' && isSoleAdminUser(state.user)) {
+        loadAdminStatsFromCloud();
       }
       render();
     }
