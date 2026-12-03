@@ -184,7 +184,7 @@
 
     function getLocalDB() {
       try {
-        return JSON.parse(localStorage.getItem('mèo lười_free_v1_db') || 'null') || {
+        return JSON.parse(localStorage.getItem('meoluoi_free_v1_db') || 'null') || {
           users: [], modules: {}, classes: [], feedbacks: [], config: { chibiLockedForUsers: true },
         };
       } catch {
@@ -192,7 +192,7 @@
       }
     }
     function saveLocalDB(db) {
-      localStorage.setItem('mèo lười_free_v1_db', JSON.stringify(db));
+      localStorage.setItem('meoluoi_free_v1_db', JSON.stringify(db));
     }
 
     function localMockAPI(p) {
