@@ -699,33 +699,60 @@
           state.remoteSocialUsers = res.usersMap;
         }
         if (Array.isArray(res.friends)) {
-          state.data.friends = Array.from(new Set([...(state.data.friends || []), ...res.friends]));
+          state.data.friends = Array.from(new Set(res.friends.map((x) => String(x || '').trim().toLowerCase().replace(/^@+/, '')).filter(Boolean)));
         }
         if (Array.isArray(res.friendRequestsIn)) {
-          state.data.friendRequestsIn = res.friendRequestsIn;
+          const acceptedSet = new Set(state.data.friends || []);
+          state.data.friendRequestsIn = res.friendRequestsIn
+            .map((r) =>
+              typeof r === 'string'
+                ? { username: r.trim().toLowerCase().replace(/^@+/, ''), name: r.trim().toLowerCase().replace(/^@+/, '') }
+                : {
+                    username: String(r.username || '').trim().toLowerCase().replace(/^@+/, ''),
+                    name: r.name || String(r.username || '').trim().toLowerCase().replace(/^@+/, ''),
+                  }
+            )
+            .filter((r) => r.username && !acceptedSet.has(r.username));
         }
         if (Array.isArray(res.friendRequestsOut)) {
-          state.data.friendRequestsOut = res.friendRequestsOut;
+          const acceptedSet = new Set(state.data.friends || []);
+          state.data.friendRequestsOut = Array.from(
+            new Set(
+              res.friendRequestsOut
+                .map((x) => String(x || '').trim().toLowerCase().replace(/^@+/, ''))
+                .filter((u) => u && !acceptedSet.has(u))
+            )
+          );
         }
-        if (Array.isArray(res.messages) && res.messages.length > 0) {
+        if (Array.isArray(res.messages)) {
           const threads = { ...(state.data.messagesByThread || {}) };
           const me = String(state.user.username).trim().toLowerCase();
           res.messages.forEach((m) => {
             if (!m || !m.text) return;
             const s = String(m.sender || '').trim().toLowerCase();
             const r = String(m.receiver || '').trim().toLowerCase();
-            if (s !== me && r !== me) return;
+            if (!s || !r || (s !== me && r !== me)) return;
             const key = [s, r].sort().join('__');
             const list = Array.isArray(threads[key]) ? [...threads[key]] : [];
-            const msgId = m.id || `${s}_${r}_${m.ts || m.time}_${m.text}`;
-            if (!list.some((x) => (x.id && x.id === msgId) || (x.sender === s && x.text === m.text && x.time === m.time))) {
+            const msgTime = m.time || m.timeLabel || '';
+            const msgTs = Number(m.ts) || Date.parse(msgTime) || 0;
+            const msgId = String(m.id || m.msgId || `${s}__${r}__${msgTs}__${msgTime}__${m.text}`);
+            const isDup = list.some(
+              (x) =>
+                (x.id && String(x.id) === msgId) ||
+                (String(x.sender || '').toLowerCase() === s &&
+                  String(x.receiver || '').toLowerCase() === r &&
+                  String(x.text || '') === String(m.text) &&
+                  (String(x.time || '') === String(msgTime) || (msgTs > 0 && Math.abs((Number(x.ts) || 0) - msgTs) < 1500)))
+            );
+            if (!isDup) {
               list.push({
                 id: msgId,
-                ts: Number(m.ts) || Date.now(),
+                ts: msgTs,
                 sender: s,
                 receiver: r,
-                text: m.text,
-                time: m.time || '',
+                text: String(m.text),
+                time: msgTime,
               });
             }
             list.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
@@ -733,9 +760,17 @@
           });
           state.data.messagesByThread = threads;
         }
+        persistModule('friends');
+        persistModule('friendRequestsIn');
+        persistModule('friendRequestsOut');
+        persistModule('messagesByThread');
         saveCurrentSessionToLocalDB();
         if (!silent) showToast('✓ Đã đồng bộ tin nhắn, lời mời kết bạn & Bảng xếp hạng!');
+        const activeTag = document.activeElement && document.activeElement.tagName;
+        if (silent && (activeTag === 'INPUT' || activeTag === 'TEXTAREA')) return;
         render();
+      } catch (err) {
+        if (!silent) showToast('⚠️ Lỗi đồng bộ mạng xã hội: ' + String(err && err.message ? err.message : err));
       } finally {
         state.isSyncingSocial = false;
       }
@@ -1854,13 +1889,18 @@
       }
 
       if (hasValidGasUrl()) {
-        await callAPI({
+        const frRes = await callAPI({
           action: 'friendAction',
           subAction: 'send',
           fromUser: me,
           fromName: state.user.name,
           toUser: uname,
         });
+        if (!frRes || !frRes.ok) {
+          showToast('⚠️ Lỗi gửi lời mời lên Google Sheets: ' + ((frRes && frRes.error) || 'Kiểm tra lại Code.gs'));
+        } else {
+          await syncSocialAndLeaderboardFromCloud(true);
+        }
       }
 
       render();
@@ -1886,12 +1926,17 @@
       }
 
       if (hasValidGasUrl()) {
-        await callAPI({
+        const frRes = await callAPI({
           action: 'friendAction',
           subAction: 'accept',
           fromUser: target,
           toUser: me,
         });
+        if (!frRes || !frRes.ok) {
+          showToast('⚠️ Lỗi cập nhật kết bạn trên Google Sheets: ' + ((frRes && frRes.error) || 'Kiểm tra lại Code.gs'));
+        } else {
+          await syncSocialAndLeaderboardFromCloud(true);
+        }
       }
 
       render();
@@ -1914,12 +1959,17 @@
       }
 
       if (hasValidGasUrl()) {
-        await callAPI({
+        const frRes = await callAPI({
           action: 'friendAction',
           subAction: 'decline',
           fromUser: target,
           toUser: me,
         });
+        if (!frRes || !frRes.ok) {
+          showToast('⚠️ Lỗi xóa lời mời trên Google Sheets: ' + ((frRes && frRes.error) || 'Kiểm tra lại Code.gs'));
+        } else {
+          await syncSocialAndLeaderboardFromCloud(true);
+        }
       }
 
       render();
@@ -1935,12 +1985,17 @@
       persistModule('friendRequestsOut');
 
       if (hasValidGasUrl()) {
-        await callAPI({
+        const frRes = await callAPI({
           action: 'friendAction',
           subAction: 'decline',
           fromUser: me,
           toUser: target,
         });
+        if (!frRes || !frRes.ok) {
+          showToast('⚠️ Lỗi hủy lời mời trên Google Sheets: ' + ((frRes && frRes.error) || 'Kiểm tra lại Code.gs'));
+        } else {
+          await syncSocialAndLeaderboardFromCloud(true);
+        }
       }
 
       render();
@@ -2000,7 +2055,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2 border-b b-theme pb-2.5">
                 <div>
                   <div class="font-extrabold text-sm">${esc((peerInfo && peerInfo.user.name) || activePeer)} <span class="muted font-normal">(@${esc(activePeer)})</span></div>
-                  <div class="text-[11px] muted">Tin nhắn được đồng bộ hai chiều qua Google Sheets</div>
+                  <div class="text-[11px] muted">tin nhắn được đồng bộ</div>
                 </div>
                 <div class="flex gap-1.5">
                   <button type="button" onclick="openUserProfile('${esc(activePeer)}')" class="px-3 py-1.5 alt border b-theme font-bold">🪪 Trang cá nhân</button>
@@ -2088,6 +2143,10 @@
         });
         if (!res || !res.ok) {
           showToast('⚠️ Lỗi gửi tin lên Google Sheets: ' + ((res && res.error) || 'Kiểm tra lại Code.gs'));
+        } else {
+          await syncSocialAndLeaderboardFromCloud(true);
+          const updatedBox = document.getElementById('chatMessagesBox');
+          if (updatedBox) updatedBox.scrollTop = updatedBox.scrollHeight;
         }
       }
     }
@@ -3409,6 +3468,16 @@
     // =========================================================================
     // KHỞI ĐỘNG ỨNG DỤNG
     // =========================================================================
+    let socialPollTimer = null;
+    function startSocialAutoPoller() {
+      if (socialPollTimer) clearInterval(socialPollTimer);
+      socialPollTimer = setInterval(() => {
+        if (state.user && state.user.username && hasValidGasUrl() && !document.hidden) {
+          syncSocialAndLeaderboardFromCloud(true);
+        }
+      }, 6000);
+    }
+
     (function bootApp() {
       try {
         const rawSession = localStorage.getItem(SESSION_KEY);
@@ -3447,6 +3516,7 @@
           }
         }
       } catch (e) {}
+      startSocialAutoPoller();
       render();
     })();
   </script>
