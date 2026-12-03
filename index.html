@@ -76,74 +76,49 @@
     // =========================================================================
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbz-dNzsqiRXQdKRWH_68ceSv8seiuCTqmO2RShlnvsdr8cU62p66dnfKhpE9ezsnSqpcg/exec';
     const APP_VERSION_LABEL = 'v3.1';
+    const SOLE_ADMIN_USERNAMES = ['quanly_meoluoi', 'admin'];
     const SESSION_KEY = 'meo_luoi_session_v12';
     const LOCAL_DB_KEY = 'meo_luoi_local_db_v12';
 
-    const STARTER_QUEST_POOL = [
-      { id: 'q_create_habit', title: 'Tạo 1 thói quen mới để theo dõi mỗi ngày', exp: 5 },
-      { id: 'q_schedule', title: 'Thêm 1 lịch học hoặc kế hoạch cá nhân', exp: 6 },
-      { id: 'q_study_time', title: 'Ghi nhận hoặc hoàn thành 1 mốc thời gian học', exp: 6 },
-      { id: 'q_mood', title: 'Ghi nhận cảm xúc đầu tiên của bạn hôm nay', exp: 5 },
-      { id: 'q_note', title: 'Viết 1 ghi chú học tập hoặc kế hoạch cá nhân', exp: 7 },
-      { id: 'q_habit_done', title: 'Tick hoàn thành ít nhất 1 thói quen hôm nay', exp: 7 },
-      { id: 'q_focus_25', title: 'Chạy đồng hồ tập trung học tập 1 phiên', exp: 8 },
+    const LEVEL_1_EXACT_TASKS = [
+      { title: 'Tạo 1 thói quen mới để theo dõi mỗi ngày', exp: 10 },
+      { title: 'Tick hoàn thành ít nhất 1 thói quen hôm nay', exp: 15 },
+      { title: 'Thêm 1 lịch học hoặc kế hoạch cá nhân', exp: 10 },
+      { title: 'Hoàn thành 1 mục trong lịch học hôm nay', exp: 15 },
+      { title: 'Ghi nhận ít nhất 15 phút học tập', exp: 15 },
+      { title: 'Hoàn thành 1 phiên tập trung 25 phút với đồng hồ', exp: 20 },
+      { title: 'Ghi nhận cảm xúc đầu tiên của bạn hôm nay', exp: 10 },
+      { title: 'Viết 1 ghi chú học tập hoặc ý tưởng mới', exp: 12 },
+      { title: 'Cập nhật dòng trạng thái trên trang cá nhân', exp: 8 },
+      { title: 'Cập nhật sở thích cá nhân trên trang cá nhân', exp: 8 },
+      { title: 'Tìm kiếm và kết bạn với 1 người dùng khác', exp: 15 },
+      { title: 'Gửi lời chào hoặc tin nhắn cho 1 người bạn', exp: 12 },
+      { title: 'Xem bảng xếp hạng EXP cộng đồng', exp: 8 },
+      { title: 'Kiểm tra biểu đồ theo dõi dữ liệu cá nhân', exp: 10 },
+      { title: 'Đổi màu nhấn giao diện theo sở thích', exp: 8 },
+      { title: 'Ghi nhận cảm giác cơ thể khi học tập/làm việc', exp: 10 },
+      { title: 'Hoàn thành 2 thói quen trong cùng một ngày', exp: 20 },
+      { title: 'Tích lũy 30 phút học tập trong ngày hôm nay', exp: 20 },
+      { title: 'Ôn lại ghi chú cũ và bổ sung nội dung mới', exp: 15 },
+      { title: 'Duy trì hoạt động trên Mèo Lười hôm nay', exp: 10 },
     ];
 
-    const LEVEL_1_EXACT_TASKS = [
-      { title: 'Tạo thói quen học tập đầu tiên', exp: 5 },
-      { title: 'Đặt tên rõ ràng cho thói quen mới', exp: 5 },
-      { title: 'Thêm 1 buổi học vào lịch trong tuần', exp: 5 },
-      { title: 'Ghi nhận 15 phút học tập', exp: 5 },
-      { title: 'Chọn khung giờ học cho ngày mai', exp: 5 },
-      { title: 'Đánh dấu hoàn thành 1 thói quen hôm nay', exp: 5 },
-      { title: 'Ghi nhận cảm xúc sau buổi học đầu tiên', exp: 5 },
-      { title: 'Viết 1 ghi chú ngắn về điều vừa học', exp: 6 },
-      { title: 'Học tập trung liên tục 15 phút', exp: 6 },
-      { title: 'Kiểm tra lịch học trong 2 ngày tới', exp: 5 },
-      { title: 'Tạo thêm thói quen thứ 2', exp: 6 },
-      { title: 'Ghi nhận tổng thời gian học trong ngày', exp: 6 },
-      { title: 'Đọc lại ghi chú vừa tạo trong ngày', exp: 5 },
-      { title: 'Thêm 1 môn/chủ đề vào lịch học', exp: 6 },
-      { title: 'Hoàn thành 1 nhiệm vụ nhỏ đầu tiên', exp: 5 },
-      { title: 'Ghi lại 1 điều khiến bạn dễ mất tập trung', exp: 6 },
-      { title: 'Đặt mục tiêu số phút học cho ngày mai', exp: 5 },
-      { title: 'Đánh dấu hoàn thành đủ 2 thói quen', exp: 6 },
-      { title: 'Ghi nhận phiên học 20 phút', exp: 6 },
-      { title: 'Sắp xếp lại thứ tự 1 buổi học trên lịch', exp: 5 },
-      { title: 'Viết 1 câu tóm tắt bài học hôm nay', exp: 6 },
-      { title: 'Ghi lại mức năng lượng buổi sáng', exp: 5 },
-      { title: 'Ghi lại mức năng lượng buổi tối', exp: 5 },
-      { title: 'Hoàn thành 1 buổi học đúng giờ trên lịch', exp: 7 },
-      { title: 'Tạo thói quen ôn tập ngắn mỗi ngày', exp: 6 },
-      { title: 'Thêm lịch học cho cuối tuần', exp: 6 },
-      { title: 'Ghi nhận 25 phút học trong ngày', exp: 7 },
-      { title: 'Rà soát lại danh sách thói quen', exp: 5 },
-      { title: 'Viết 1 từ khóa quan trọng của buổi học', exp: 5 },
-      { title: 'Hoàn thành 1 phiên học không chuyển sang việc khác', exp: 7 },
-      { title: 'Thêm ghi chú nhắc nhở cho buổi học tới', exp: 6 },
-      { title: 'Ghi nhận cảm xúc trước khi bắt đầu học', exp: 5 },
-      { title: 'Hoàn thành 2 việc trên lịch học trong ngày', exp: 7 },
-      { title: 'Đạt mốc 10 EXP trong ngày', exp: 6 },
-      { title: 'Đạt mốc 15 EXP trong ngày', exp: 7 },
-      { title: 'Tạo thói quen đọc tài liệu 10 phút', exp: 6 },
-      { title: 'Ghi nhận thời gian nghỉ giải lao hợp lý', exp: 5 },
-      { title: 'Kiểm tra lại tiến độ các thói quen đang mở', exp: 5 },
-      { title: 'Viết 1 câu hỏi thắc mắc từ bài học', exp: 6 },
-      { title: 'Học tập trung 20 phút liên tục', exp: 7 },
-      { title: 'Thêm 1 buổi ôn bài vào lịch', exp: 6 },
-      { title: 'Cập nhật sở thích cơ bản trên trang cá nhân', exp: 6 },
-      { title: 'Ghi nhận tổng thời gian học từ 30 phút trở lên', exp: 7 },
-      { title: 'Hoàn thành 100% thói quen của ngày hôm nay', exp: 7 },
-      { title: 'Viết 1 ví dụ minh họa cho kiến thức vừa học', exp: 6 },
-      { title: 'Sắp xếp lại lịch học cho gọn gàng hơn', exp: 6 },
-      { title: 'Ghi lại 1 điểm tích cực sau khi học xong', exp: 6 },
-      { title: 'Hoàn thành 3 nhiệm vụ trong cùng 1 ngày', exp: 8 },
-      { title: 'Đạt mốc 20 EXP trong ngày', exp: 8 },
-      { title: 'Hoàn thành trọn vẹn ngày làm quen đầu tiên', exp: 8 },
-    ];
+    const STARTER_QUEST_POOL = LEVEL_1_EXACT_TASKS.map((item, idx) => ({
+      id: `starter_${idx + 1}`,
+      title: item.title,
+      exp: item.exp,
+    }));
 
     function clampQuestExp(val) {
-      return Math.max(5, Math.min(30, Math.round(Number(val) || 5)));
+      const n = Math.round(Number(val) || 10);
+      return Math.max(5, Math.min(30, n));
+    }
+
+    function isSoleAdminUser(userObj) {
+      const u = userObj || (state && state.user) || {};
+      const uname = String(u.username || '').trim().toLowerCase();
+      const role = String(u.role || '').trim().toLowerCase();
+      return role === 'admin' || SOLE_ADMIN_USERNAMES.includes(uname);
     }
 
     function getLevelReqExp(level) {
@@ -297,6 +272,7 @@
 
       Object.values(db.users || {}).forEach((rec) => {
         if (!rec || !rec.user || !rec.user.username) return;
+        if (isSoleAdminUser(rec.user)) return;
         const uname = String(rec.user.username).trim().toLowerCase();
         const stats = computeExpStatsForData(rec.data || {});
         map.set(uname, {
@@ -308,7 +284,7 @@
         });
       });
 
-      if (state && state.user && meUsername) {
+      if (state && state.user && meUsername && !isSoleAdminUser(state.user)) {
         const myStats = computeExpStats();
         map.set(meUsername, {
           username: meUsername,
@@ -538,12 +514,15 @@
         if (act === 'submitFeedback') {
           return { ok: true };
         }
+        if (act === 'submitAdminRequest' || act === 'reviewAdminRequest' || act === 'replyFeedback' || act === 'toggleChibiLock') {
+          return { ok: true };
+        }
         if (act === 'adminStats') {
           const db = readLocalDB();
           const usersArr = Object.values(db.users || {}).map((r) => r.user).filter(Boolean);
           const allClasses = [];
           Object.values(db.users || {}).forEach((r) => (r.classes || []).forEach((c) => allClasses.push(c)));
-          return { ok: true, totalUsers: usersArr.length, totalClasses: allClasses.length, feedbacks: state.data.feedbacks || [] };
+          return { ok: true, totalUsers: usersArr.length, totalClasses: allClasses.length, users: usersArr, feedbacks: state.data.feedbacks || [], config: state.config };
         }
         return { ok: true };
       }
@@ -872,9 +851,9 @@
         <div class="min-h-screen flex items-center justify-center p-4">
           <div class="card w-full max-w-md p-6 space-y-5 text-xs">
             <div class="text-center space-y-1">
-              <div class="text-4xl"></div>
+              <div class="text-4xl">🐱</div>
               <h1 class="text-xl font-extrabold">Mèo Lười <span class="accent-text">${esc(APP_VERSION_LABEL)}</span></h1>
-              <p class="muted">Không gian cá nhân, thói quen, lớp học & kết nối bạn bè. Web tạo ra từ nhu cầu của Admin.</p>
+              <p class="muted">Không gian cá nhân, thói quen, lớp học &amp; kết nối bạn bè</p>
             </div>
 
             <div class="grid grid-cols-2 gap-1.5 p-1 alt border b-theme">
@@ -901,7 +880,7 @@
                   <input id="regUser" required placeholder="ID / Username *" class="px-3.5 py-2.5 alt border b-theme outline-none font-bold" />
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input id="regBirthYear" type="number" min="1900" max="2030" required placeholder="Năm sinh *" class="px-3.5 py-2.5 alt border b-theme outline-none font-bold" />
+                  <input id="regBirthYear" type="number" min="1900" max="2026" required placeholder="Năm sinh (VD: 2005) *" class="px-3.5 py-2.5 alt border b-theme outline-none font-bold" />
                   <select id="regEmoji" class="px-3.5 py-2.5 alt border b-theme outline-none font-bold">
                     <option value="🐱">🐱 Mèo Lười</option>
                     <option value="✨">✨ Ngôi sao</option>
@@ -950,11 +929,12 @@
       let rec = db.users[cleanUser];
 
       if (!rec) {
+        const isInitAdmin = SOLE_ADMIN_USERNAMES.includes(cleanUser);
         const userObj = {
           uid: 'uid_' + strSeedHash(cleanUser),
           username: cleanUser,
           name: cleanUser,
-          role: cleanUser === 'admin' ? 'admin' : 'user',
+          role: isInitAdmin ? 'admin' : 'user',
           birthYear: 2005,
           recoveryCode: generateAccountRecoveryCode(cleanUser),
           avatarEmoji: '🐱',
@@ -971,8 +951,10 @@
       }
 
       const blank = createBlankUserData(rec.user);
+      const enforcedRole = (String(rec.user.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanUser)) ? 'admin' : 'user';
       state.user = {
         ...rec.user,
+        role: enforcedRole,
         recoveryCode: rec.user.recoveryCode || generateAccountRecoveryCode(rec.user.username),
       };
       state.data = {
@@ -1016,7 +998,7 @@
         uid: 'uid_' + Date.now(),
         username: cleanUser,
         name: name || cleanUser,
-        role: cleanUser === 'admin' ? 'admin' : 'user',
+        role: SOLE_ADMIN_USERNAMES.includes(cleanUser) ? 'admin' : 'user',
         birthYear,
         recoveryCode: generateAccountRecoveryCode(cleanUser),
         avatarEmoji,
@@ -1312,7 +1294,7 @@
         { id: 'analytics', icon: '📊', label: showTuition ? 'Theo dõi & Học phí' : 'Theo dõi riêng' },
         { id: 'settings', icon: '⚙️', label: 'Cài đặt' },
       ];
-      if (state.user.role === 'admin') {
+      if (isSoleAdminUser(state.user)) {
         navItems.push({ id: 'admin', icon: '👑', label: 'Quản trị viên' });
       }
 
@@ -1611,7 +1593,7 @@
           <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base font-extrabold">🏆 Bảng xếp hạng EXP cộng đồng</h2>
-              <p class="muted">Tất cả người sử dụng đều có thể xem thứ hạng.</p>
+              <p class="muted">Tất cả người sử dụng đều có thể xem thứ hạng của nhau. Tài khoản có tổng EXP cao nhất đứng hạng #1.</p>
             </div>
             ${myEntry ? `
               <div class="px-4 py-2.5 alt border b-theme text-right">
@@ -1803,7 +1785,7 @@
 
       const db = readLocalDB();
       Object.values(db.users || {}).forEach((rec) => {
-        if (rec && rec.user && String(rec.user.role || '').toLowerCase() === 'admin') {
+        if (rec && rec.user && isSoleAdminUser(rec.user)) {
           rec.data = rec.data || createBlankUserData(rec.user);
           rec.data.adminBirthYearRequests = [reqItem, ...(rec.data.adminBirthYearRequests || [])];
           writeLocalDB(db);
@@ -1812,12 +1794,16 @@
 
       if (hasValidGasUrl()) {
         await callAPI({
-          action: 'submitFeedback',
-          authorUid: state.user.uid,
-          authorUsername: state.user.username,
-          category: 'birthyear_request',
-          title: `Yêu cầu sửa năm sinh: ${curYear || '—'} -> ${newYear}`,
-          content: `Lý do chính đáng: ${reason}`,
+          action: 'submitAdminRequest',
+          reqId,
+          reqType: 'birth_year',
+          applicantUid: state.user.uid,
+          applicantUsername: state.user.username,
+          applicantName: state.user.name,
+          currentValue: String(curYear || ''),
+          requestedValue: String(newYear),
+          roleType: '',
+          reason,
         });
       }
 
@@ -1850,9 +1836,10 @@
         const otherUser = rec.user || {};
         const otherData = rec.data || {};
         const otherProf = otherData.profile || {};
+        const isOtherAdmin = isSoleAdminUser(otherUser);
         const isFriend = (state.data.friends || []).includes(otherUser.username);
         const isPending = (state.data.friendRequestsOut || []).includes(otherUser.username);
-        const visMode = getAccountVisibilityMode(otherUser, otherData);
+        const visMode = isOtherAdmin ? 'private' : getAccountVisibilityMode(otherUser, otherData);
         const nickName = getNicknameForPeer(otherUser.username);
         const otherStats = computeExpStatsForData(otherData);
         const oLevel = otherStats.level;
@@ -1862,7 +1849,7 @@
           <div class="card p-5 space-y-4 text-xs max-w-2xl mx-auto">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b b-theme pb-3">
               <button type="button" onclick="state.viewedProfileUsername=null; render()" class="px-3 py-1.5 alt border b-theme font-bold">← Về trang cá nhân của tôi</button>
-              <span class="px-3 py-1 rounded-full alt border b-theme font-bold">${visMode === 'private' ? '🔒 Tài khoản riêng tư' : '🌐 Tài khoản công khai'}</span>
+              <span class="px-3 py-1 rounded-full alt border b-theme font-bold">${isOtherAdmin ? '👑 Tài khoản Quản trị viên (Ẩn thông tin)' : visMode === 'private' ? '🔒 Tài khoản riêng tư' : '🌐 Tài khoản công khai'}</span>
             </div>
 
             <div class="flex items-center gap-3">
@@ -1874,11 +1861,15 @@
                   ${esc(otherUser.name)}
                   ${nickName ? `<span class="accent-text font-bold">(${esc(nickName)})</span>` : ''}
                 </h2>
-                <div class="muted">@${esc(otherUser.username)} · Cấp ${oLevel}</div>
+                ${isOtherAdmin ? '' : `<div class="muted">@${esc(otherUser.username)} · Cấp ${oLevel}</div>`}
               </div>
             </div>
 
-            ${visMode === 'private' ? `
+            ${isOtherAdmin ? `
+              <div class="p-4 alt border b-theme muted">
+                🔒 Tài khoản Admin mặc định ẩn toàn bộ thông tin cá nhân (bao gồm ID, EXP và Cấp độ). Bạn chỉ có thể kết bạn hoặc nhắn tin.
+              </div>
+            ` : visMode === 'private' ? `
               <div class="p-4 alt border b-theme muted">
                 🔒 Tài khoản này đang bật chế độ <strong>Riêng tư</strong>. Bạn chỉ có thể xem Tên, @ID và Cấp độ.
               </div>
@@ -2150,7 +2141,7 @@
           ` : ''}
 
           <div class="card p-5 space-y-2.5">
-            <h3 class="font-extrabold text-sm">Danh sách bạn bè (${friends.length})</h3>
+            <h3 class="font-extrabold text-sm">Danh sách bạn bè (${friends.length}${isSoleAdminUser(state.user) ? ' · Không giới hạn' : '/500'})</h3>
             ${friends.length === 0 ? `
               <div class="p-4 alt border b-theme text-center muted">Bạn chưa có bạn bè nào. Hãy tìm kiếm tài khoản ở trên để gửi lời mời kết bạn!</div>
             ` : `
@@ -2375,6 +2366,9 @@
       if (!clean || clean === state.user.username) return;
       const friends = state.data.friends || [];
       if (friends.includes(clean)) return showToast(`@${clean} đã là bạn bè của bạn!`);
+      if (!isSoleAdminUser(state.user) && friends.length >= 500) {
+        return showToast('Tài khoản của bạn đã đạt giới hạn tối đa 500 bạn bè!');
+      }
 
       const outList = state.data.friendRequestsOut || [];
       if (!outList.includes(clean)) {
@@ -2397,13 +2391,24 @@
 
     function acceptFriendRequest(fromUsername) {
       const clean = String(fromUsername || '').trim().toLowerCase();
-      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => x !== clean);
       const curFriends = state.data.friends || [];
+      if (!curFriends.includes(clean) && !isSoleAdminUser(state.user) && curFriends.length >= 500) {
+        return showToast('Bạn đã đạt giới hạn tối đa 500 bạn bè, không thể chấp nhận thêm!');
+      }
+      const db = readLocalDB();
+      if (db.users[clean]) {
+        const theirUser = db.users[clean].user || {};
+        const theirFriends = (db.users[clean].data && db.users[clean].data.friends) || [];
+        if (!theirFriends.includes(state.user.username) && !isSoleAdminUser(theirUser) && theirFriends.length >= 500) {
+          return showToast(`Tài khoản @${clean} đã đạt giới hạn 500 bạn bè!`);
+        }
+      }
+
+      state.data.friendRequestsIn = (state.data.friendRequestsIn || []).filter((x) => x !== clean);
       if (!curFriends.includes(clean)) state.data.friends = [...curFriends, clean];
       persistModule('friendRequestsIn');
       persistModule('friends');
 
-      const db = readLocalDB();
       if (db.users[clean]) {
         db.users[clean].data = db.users[clean].data || createBlankUserData(db.users[clean].user);
         const theirFriends = db.users[clean].data.friends || [];
@@ -3020,7 +3025,7 @@
 
       const db = readLocalDB();
       Object.values(db.users || {}).forEach((rec) => {
-        if (rec && rec.user && String(rec.user.role || '').toLowerCase() === 'admin') {
+        if (rec && rec.user && isSoleAdminUser(rec.user)) {
           rec.data = rec.data || createBlankUserData(rec.user);
           rec.data.adminClassRequests = [reqItem, ...(rec.data.adminClassRequests || [])];
           writeLocalDB(db);
@@ -3029,12 +3034,16 @@
 
       if (hasValidGasUrl()) {
         await callAPI({
-          action: 'submitFeedback',
-          authorUid: state.user.uid,
-          authorUsername: state.user.username,
-          category: 'class_request',
-          title: `Yêu cầu mở lớp Gia sư (NS: ${reqBirthYear}, 1 lớp)`,
-          content: `Năm sinh: ${reqBirthYear} | Vai trò: Gia sư | Lý do: ${reqReason}`,
+          action: 'submitAdminRequest',
+          reqId,
+          reqType: 'class_open',
+          applicantUid: state.user.uid,
+          applicantUsername: state.user.username,
+          applicantName: state.user.name,
+          currentValue: String(reqBirthYear),
+          requestedValue: '1 lớp',
+          roleType: 'Gia sư',
+          reason: reqReason,
         });
       }
 
@@ -3200,9 +3209,9 @@
             <div class="card p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 class="font-extrabold text-sm">💰 Thống kê &amp; Theo dõi học phí ${isAdultDefault ? '(Gia sư/Giáo viên)' : '(Lớp Gia sư đã tạo)'}</h3>
+                  <h3 class="font-extrabold text-sm">💰 Thống kê &amp; Theo dõi học phí ${isAdultDefault ? '(Gia sư &amp; Giáo viên)' : '(Lớp Gia sư đã tạo)'}</h3>
                   <p class="text-xs muted">${isAdultDefault
-                    ? 'Hiển thị cho Gia sư/Giáo viên).'
+                    ? 'Gia sư &amp; Giáo viên.'
                     : 'Đã mở khóa mục học phí cho tài khoản được duyệt tạo lớp — chỉ hiển thị lớp do bạn đã tạo.'}</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-3 text-xs">
@@ -3231,7 +3240,7 @@
                     ${feeRows.length === 0 ? `
                       <tr><td colspan="7" class="py-6 text-center muted">${isAdultDefault
                         ? 'Chưa có lớp Gia sư hoặc Giáo viên nào từ mục Lớp học. Bạn có thể tạo bảng biểu học phí riêng bên dưới.'
-                        : 'Bạn chưa tạo lớp nào. Hãy vào mục Lớp học ; Gia sư để tạo 1 lớp được cấp quyền.'}</td></tr>
+                        : 'Bạn chưa tạo lớp nào. Hãy vào mục Lớp học &amp; Gia sư để tạo 1 lớp được cấp quyền.'}</td></tr>
                     ` : feeRows.map((r) => `
                       <tr class="border-b b-theme">
                         <td class="py-2.5 pr-3 font-extrabold">${esc(r.name)} <span class="muted font-normal">(${esc(r.code)})</span></td>
@@ -3255,7 +3264,7 @@
               <div class="pt-2 border-t b-theme space-y-3 text-xs">
                 <div>
                   <h4 class="font-extrabold text-sm">📋 Bảng biểu học phí riêng (Dành cho giáo viên chưa tạo lớp ở phần Lớp học)</h4>
-                  <p class="muted">Tự thêm dòng học sinh, số buổi và mức học phí để lập bảng theo dõi ; in/lưu báo cáo độc lập.</p>
+                  <p class="muted">Tự thêm dòng học sinh, số buổi và mức học phí để lập bảng theo dõi &amp; in/lưu báo cáo độc lập.</p>
                 </div>
 
                 <form onsubmit="addCustomTuitionRowSubmit(event)" class="no-print grid grid-cols-1 sm:grid-cols-5 gap-2">
@@ -3512,7 +3521,7 @@
     }
 
     function renderAdminTab() {
-      if (state.user.role !== 'admin') return `<div class="card p-6 text-xs">Không có quyền truy cập.</div>`;
+      if (!isSoleAdminUser(state.user)) return `<div class="card p-6 text-xs">Không có quyền truy cập.</div>`;
       const stats = state.adminStats;
       const db = readLocalDB();
       const localClassReqs = [];
@@ -3523,49 +3532,73 @@
         const byList = (rec && rec.data && rec.data.birthYearRequests) || [];
         byList.forEach((r) => localBirthYearReqs.push({ ...r, ownerUsername: rec.user && rec.user.username }));
       });
+
+      const remoteReqs = (stats && Array.isArray(stats.requests)) ? stats.requests : [];
+      const remoteClassReqs = remoteReqs
+        .filter((r) => r.reqType === 'class_open')
+        .map((r) => ({ ...r, birthYear: r.currentValue }));
+      const remoteBirthYearReqs = remoteReqs
+        .filter((r) => r.reqType === 'birth_year')
+        .map((r) => ({ ...r, currentBirthYear: r.currentValue, requestedBirthYear: Number(r.requestedValue) || r.requestedValue }));
+
       const mergedClassReqs = Array.from(
-        new Map([...(state.data.adminClassRequests || []), ...localClassReqs].map((x) => [x.id, x])).values()
+        new Map([...(state.data.adminClassRequests || []), ...localClassReqs, ...remoteClassReqs].map((x) => [x.id, x])).values()
       );
       const mergedBirthYearReqs = Array.from(
-        new Map([...(state.data.adminBirthYearRequests || []), ...localBirthYearReqs].map((x) => [x.id, x])).values()
+        new Map([...(state.data.adminBirthYearRequests || []), ...localBirthYearReqs, ...remoteBirthYearReqs].map((x) => [x.id, x])).values()
       );
+
+      const allLocalUsers = Object.values(db.users || {}).map((r) => r.user).filter(Boolean);
+      const usersList = (stats && Array.isArray(stats.users) && stats.users.length) ? stats.users : allLocalUsers;
+      const chibiLocked = Boolean((stats && stats.config && stats.config.chibiLockedForUsers !== undefined) ? stats.config.chibiLockedForUsers : (state.config && state.config.chibiLockedForUsers));
 
       return `
         <div class="space-y-4 text-xs">
-          <div class="card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">🎂 Duyệt yêu cầu sửa năm sinh</h3>
-            ${mergedBirthYearReqs.length === 0 ? `<div class="muted py-3">Chưa có yêu cầu sửa năm sinh nào từ người dùng.</div>` : `
-              <div class="space-y-2">
-                ${mergedBirthYearReqs.map((r) => `
-                  <div class="p-3.5 alt border b-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="space-y-0.5">
-                      <div class="font-extrabold">${esc(r.applicantName || r.ownerUsername)} <span class="muted font-normal">@${esc(r.applicantUsername || r.ownerUsername)}</span> · Đổi năm sinh: <strong>${esc(r.currentBirthYear || '—')} → ${esc(r.requestedBirthYear)}</strong></div>
-                      <div>Lý do chính đáng: <strong>${esc(r.reason)}</strong></div>
-                      <div class="text-[10px] muted">${esc(r.createdAt || '')} · Trạng thái: <strong>${r.status === 'approved' ? 'Đã duyệt & cập nhật' : r.status === 'rejected' ? 'Đã từ chối' : 'Chờ duyệt'}</strong></div>
-                    </div>
-                    <div class="flex gap-2 shrink-0">
-                      <button type="button" onclick="reviewBirthYearRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', ${Number(r.requestedBirthYear) || 2005}, true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Đồng ý</button>
-                      <button type="button" onclick="reviewBirthYearRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', ${Number(r.requestedBirthYear) || 2005}, false)" class="px-3.5 py-2 rounded-xl bg-red-600 text-white font-extrabold">Từ chối</button>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            `}
+          <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-extrabold text-sm">👑 Bảng Quản trị viên tổng hợp (Admin duy nhất)</h3>
+              <p class="muted">Tổng hợp số liệu hệ thống, duyệt cấp quyền 2 mục (Mở tạo lớp &amp; Sửa năm sinh đã khóa), phản hồi góp ý và bật/tắt khóa tính năng.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="toggleAdminChibiLock(${!chibiLocked})" class="px-3.5 py-2 alt border b-theme font-bold">
+                ${chibiLocked ? '🔒 Chibi đang khóa (Bấm mở)' : '🔓 Chibi đang mở (Bấm khóa)'}
+              </button>
+              <button type="button" onclick="loadAdminStats()" class="btn-accent px-4 py-2 font-extrabold">↻ Đồng bộ dữ liệu Admin</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="card p-4">
+              <div class="muted">Tổng tài khoản</div>
+              <div class="text-xl font-extrabold accent-text">${stats ? stats.totalUsers : usersList.length}</div>
+            </div>
+            <div class="card p-4">
+              <div class="muted">Tổng lớp học</div>
+              <div class="text-xl font-extrabold">${stats ? stats.totalClasses : (state.classes || []).length}</div>
+            </div>
+            <div class="card p-4">
+              <div class="muted">Yêu cầu mở lớp</div>
+              <div class="text-xl font-extrabold text-amber-600">${mergedClassReqs.filter((x) => x.status === 'pending').length} chờ / ${mergedClassReqs.length}</div>
+            </div>
+            <div class="card p-4">
+              <div class="muted">Yêu cầu sửa năm sinh</div>
+              <div class="text-xl font-extrabold text-emerald-600">${mergedBirthYearReqs.filter((x) => x.status === 'pending').length} chờ / ${mergedBirthYearReqs.length}</div>
+            </div>
           </div>
 
           <div class="card p-5 space-y-3">
-            <h3 class="font-extrabold text-sm">🎓 Duyệt yêu cầu mở lớp Gia sư (Mỗi lần duyệt cấp quyền tạo 1 lớp)</h3>
-            ${mergedClassReqs.length === 0 ? `<div class="muted py-3">Chưa có yêu cầu mở lớp nào từ người dùng.</div>` : `
+            <h3 class="font-extrabold text-sm">1️⃣ Cấp quyền mở tạo lớp Gia sư (Mỗi lần duyệt cấp quyền tạo 1 lớp)</h3>
+            ${mergedClassReqs.length === 0 ? `<div class="muted py-2">Chưa có yêu cầu mở lớp nào từ người dùng.</div>` : `
               <div class="space-y-2">
                 ${mergedClassReqs.map((r) => `
                   <div class="p-3.5 alt border b-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div class="space-y-0.5">
                       <div class="font-extrabold">${esc(r.applicantName || r.ownerUsername)} <span class="muted font-normal">@${esc(r.applicantUsername || r.ownerUsername)}</span> · Năm sinh: <strong>${esc(r.birthYear)}</strong> · Vai trò: <strong>${esc(r.roleType || 'Gia sư')}</strong></div>
                       <div>Lý do: <strong>${esc(r.reason)}</strong> · Giới hạn: <strong>1 lớp/lần duyệt</strong></div>
-                      <div class="text-[10px] muted">${esc(r.createdAt || '')} · Trạng thái: <strong>${r.status === 'approved' ? 'Đã cấp quyền (1 lớp Gia sư)' : r.status === 'rejected' ? 'Đã từ chối' : 'Chờ duyệt'}</strong></div>
+                      <div class="text-[10px] muted">${esc(r.createdAt || '')} · Trạng thái: <strong>${r.status === 'approved' ? '✅ Đã cấp quyền (1 lớp Gia sư)' : r.status === 'rejected' ? '❌ Đã từ chối' : '⏳ Chờ duyệt'}</strong></div>
                     </div>
                     <div class="flex gap-2 shrink-0">
-                      <button type="button" onclick="reviewClassRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Đồng ý</button>
+                      <button type="button" onclick="reviewClassRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Cấp quyền (1 lớp)</button>
                       <button type="button" onclick="reviewClassRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', false)" class="px-3.5 py-2 rounded-xl bg-red-600 text-white font-extrabold">Từ chối</button>
                     </div>
                   </div>
@@ -3574,33 +3607,73 @@
             `}
           </div>
 
-          <div class="card p-5 space-y-4">
-            <div class="flex items-center justify-between">
-              <h3 class="font-extrabold text-sm">👑 Bảng Quản trị viên</h3>
-              <button onclick="loadAdminStats()" class="btn-accent px-3.5 py-2 font-bold">↻ Tải thống kê</button>
-            </div>
-            ${!stats ? `<div class="muted py-6 text-center">Bấm "Tải thống kê" để xem tổng quan hệ thống.</div>` : `
-              <div class="grid grid-cols-2 gap-3">
-                <div class="p-3.5 alt"><div class="muted">Tổng tài khoản</div><div class="text-xl font-extrabold accent-text">${stats.totalUsers}</div></div>
-                <div class="p-3.5 alt"><div class="muted">Tổng lớp học</div><div class="text-xl font-extrabold">${stats.totalClasses}</div></div>
-              </div>
+          <div class="card p-5 space-y-3">
+            <h3 class="font-extrabold text-sm">2️⃣ Cấp quyền &amp; Duyệt thay đổi năm sinh đã khóa</h3>
+            ${mergedBirthYearReqs.length === 0 ? `<div class="muted py-2">Chưa có yêu cầu sửa năm sinh nào từ người dùng.</div>` : `
               <div class="space-y-2">
-                <div class="font-extrabold">Yêu cầu &amp; góp ý gần đây:</div>
-                ${(stats.feedbacks || []).length === 0 ? `<div class="muted">Chưa có yêu cầu nào.</div>` : (stats.feedbacks || []).map((f) => `
-                  <div class="p-3 alt border b-theme space-y-1">
-                    <div class="font-bold">${esc(f.title)} <span class="muted font-normal">(@${esc(f.authorUsername)})</span></div>
-                    <div>${esc(f.content)}</div>
-                    <div class="text-[10px] muted">${fmtVN(f.createdAt)}</div>
+                ${mergedBirthYearReqs.map((r) => `
+                  <div class="p-3.5 alt border b-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-0.5">
+                      <div class="font-extrabold">${esc(r.applicantName || r.ownerUsername)} <span class="muted font-normal">@${esc(r.applicantUsername || r.ownerUsername)}</span> · Đổi năm sinh: <strong>${esc(r.currentBirthYear || '—')} → ${esc(r.requestedBirthYear)}</strong></div>
+                      <div>Lý do chính đáng: <strong>${esc(r.reason)}</strong></div>
+                      <div class="text-[10px] muted">${esc(r.createdAt || '')} · Trạng thái: <strong>${r.status === 'approved' ? '✅ Đã duyệt & cập nhật' : r.status === 'rejected' ? '❌ Đã từ chối' : '⏳ Chờ duyệt'}</strong></div>
+                    </div>
+                    <div class="flex gap-2 shrink-0">
+                      <button type="button" onclick="reviewBirthYearRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', ${Number(r.requestedBirthYear) || 2005}, true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Duyệt đổi năm sinh</button>
+                      <button type="button" onclick="reviewBirthYearRequest('${esc(r.id)}', '${esc(r.applicantUsername || r.ownerUsername)}', ${Number(r.requestedBirthYear) || 2005}, false)" class="px-3.5 py-2 rounded-xl bg-red-600 text-white font-extrabold">Từ chối</button>
+                    </div>
                   </div>
                 `).join('')}
               </div>
             `}
           </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="card p-5 space-y-2.5">
+              <h3 class="font-extrabold text-sm">👥 Danh sách tài khoản hệ thống (${usersList.length})</h3>
+              <div class="space-y-2 max-h-72 overflow-y-auto">
+                ${usersList.length === 0 ? `<div class="muted">Bấm "Đồng bộ dữ liệu Admin" để tải danh sách tài khoản.</div>` : usersList.map((u) => `
+                  <div class="p-3 alt border b-theme flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-extrabold">${esc(u.name || u.username)} <span class="muted font-normal">@${esc(u.username)}</span></div>
+                      <div class="text-[11px] muted">Năm sinh: <strong>${esc(u.birthYear || '—')}</strong> · Vai trò: <strong>${esc(u.role || 'user')}</strong></div>
+                    </div>
+                    <button type="button" onclick="openOtherUserProfile('${esc(u.username)}')" class="px-2.5 py-1 rounded-xl border b-theme font-bold">Xem trang</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="card p-5 space-y-2.5">
+              <h3 class="font-extrabold text-sm">💌 Góp ý &amp; Báo lỗi từ người dùng</h3>
+              <div class="space-y-2 max-h-72 overflow-y-auto">
+                ${((stats && stats.feedbacks) || state.data.feedbacks || []).length === 0 ? `<div class="muted">Chưa có góp ý nào.</div>` : ((stats && stats.feedbacks) || state.data.feedbacks || []).map((f) => `
+                  <div class="p-3 alt border b-theme space-y-1">
+                    <div class="font-bold">${esc(f.title)} <span class="muted font-normal">(@${esc(f.authorUsername || state.user.username)})</span></div>
+                    <div>${esc(f.content)}</div>
+                    <div class="text-[10px] muted">${fmtVN(f.createdAt)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
         </div>
       `;
     }
 
-    function reviewBirthYearRequest(reqId, targetUsername, requestedYear, approved) {
+    async function toggleAdminChibiLock(locked) {
+      state.config = { ...(state.config || {}), chibiLockedForUsers: Boolean(locked) };
+      if (state.adminStats) {
+        state.adminStats.config = { ...(state.adminStats.config || {}), chibiLockedForUsers: Boolean(locked) };
+      }
+      if (hasValidGasUrl()) {
+        await callAPI({ action: 'toggleChibiLock', adminUid: state.user.uid, locked: Boolean(locked) });
+      }
+      render();
+      showToast(locked ? 'Đã khóa tính năng Chibi đối với người dùng.' : 'Đã mở tính năng Chibi cho người dùng.');
+    }
+
+    async function reviewBirthYearRequest(reqId, targetUsername, requestedYear, approved) {
       const cleanTarget = String(targetUsername || '').trim().toLowerCase();
       const newYear = Number(requestedYear) || 2005;
       const approveMsg = `Yêu cầu sửa năm sinh thành ${newYear} của bạn đã được Admin duyệt và cập nhật.`;
@@ -3645,6 +3718,16 @@
           : r
       );
 
+      if (hasValidGasUrl()) {
+        await callAPI({
+          action: 'reviewAdminRequest',
+          adminUid: state.user.uid,
+          reqId,
+          approved: Boolean(approved),
+          adminReply: finalMsg,
+        });
+      }
+
       pushUserNotification(cleanTarget, {
         type: 'update',
         title: approved ? 'Đã duyệt yêu cầu sửa năm sinh' : 'Từ chối yêu cầu sửa năm sinh',
@@ -3655,7 +3738,7 @@
       showToast(approved ? `Đã duyệt và cập nhật năm sinh ${newYear} cho @${cleanTarget}!` : 'Đã gửi thông báo từ chối sửa năm sinh.');
     }
 
-    function reviewClassRequest(reqId, targetUsername, approved) {
+    async function reviewClassRequest(reqId, targetUsername, approved) {
       const cleanTarget = String(targetUsername || '').trim().toLowerCase();
       const approveMsg = 'bạn đã được cấp quyền sử dụng tính năng này, chúc bạn dạy tốt.';
       const rejectMsg = 'xin lỗi bạn không thể sử dụng tính năng này, nếu bạn cần hãy liên hệ admin quanly_meoluoi';
@@ -3692,6 +3775,16 @@
           : r
       );
 
+      if (hasValidGasUrl()) {
+        await callAPI({
+          action: 'reviewAdminRequest',
+          adminUid: state.user.uid,
+          reqId,
+          approved: Boolean(approved),
+          adminReply: finalMsg,
+        });
+      }
+
       pushUserNotification(cleanTarget, {
         type: 'class',
         title: approved ? 'Yêu cầu mở lớp được duyệt' : 'Yêu cầu mở lớp bị từ chối',
@@ -3707,6 +3800,7 @@
       if (!res.ok) return showToast('❌ ' + (res.error || 'Không tải được thống kê'));
       state.adminStats = res;
       render();
+      showToast('✅ Đã đồng bộ dữ liệu tổng hợp cho Admin!');
     }
 
     (async function initApp() {
@@ -3717,7 +3811,9 @@
           const db = readLocalDB();
           if (s.username && db.users[s.username]) {
             const rec = db.users[s.username];
-            state.user = { ...rec.user, isOnline: true, lastActiveAt: new Date().toISOString() };
+            const cleanU = String(rec.user.username || '').trim().toLowerCase();
+            const enforcedRole = (String(rec.user.role || '').toLowerCase() === 'admin' || SOLE_ADMIN_USERNAMES.includes(cleanU)) ? 'admin' : 'user';
+            state.user = { ...rec.user, role: enforcedRole, isOnline: true, lastActiveAt: new Date().toISOString() };
             state.data = { ...createBlankUserData(rec.user), ...(rec.data || {}) };
             state.classes = rec.classes || [];
             setUserOnlineStatus(true);
