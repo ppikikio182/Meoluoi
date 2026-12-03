@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Mèo Lười" />
+  <meta name="theme-color" content="#6366f1" />
+  <title>Mèo Lười v3.2 — Không gian cá nhân &amp; Lớp học</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #fdf8f2;
+      --card: #ffffff;
+      --card-alt: #f5efe6;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e7dec8;
+      --accent: #6366f1;
+      --accent-text: #ffffff;
+    }
+    body.theme-dark {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-alt: #0b1120;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+    body.theme-pastel {
+      --bg: #fdf2f8;
+      --card: #ffffff;
+      --card-alt: #fce7f3;
+      --text: #27172a;
+      --muted: #7e5a7b;
+      --border: #f5d0fe;
+    }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .card {
+      background-color: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 1.25rem;
+    }
+    .alt {
+      background-color: var(--card-alt);
+      border-radius: 0.9rem;
+    }
+    .b-theme { border-color: var(--border); }
+    .muted { color: var(--muted); }
+    .accent-text { color: var(--accent); }
+    .btn-accent {
+      background-color: var(--accent);
+      color: var(--accent-text);
+      border-radius: 0.9rem;
+    }
+    .safe-bottom { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .card { border: 1px solid #cbd5e1 !important; box-shadow: none !important; }
+      body.printing-tuition-slip #app > * { display: none !important; }
+      body.printing-tuition-slip #tuitionPrintArea {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        padding: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div id="app"></div>
+  <div id="tuitionPrintArea" class="hidden"></div>
+  <div id="toast" class="no-print fixed top-4 right-4 z-50 hidden max-w-sm px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-bold shadow-xl"></div>
+
+  <script>
+    // =========================================================================
+    // CẤU HÌNH KẾT NỐI BACKEND (Đã gắn sẵn link /exec của bạn)
+    // =========================================================================
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbzvfYlBNlWSSK3SKVoSMzG4VMw1SRydW_a4HTEI4Q2AlTLgsMMzcIxEdtX-M-Svhmsu/exec';
+    const APP_VERSION_LABEL = 'v3.2';
+    const SOLE_ADMIN_USERNAMES = ['quanly_meoluoi', 'admin'];
+    const SESSION_KEY = 'meo_luoi_session_v12';
+    const LOCAL_DB_KEY = 'meo_luoi_local_db_v12';
+    const MAX_FRIENDS_LIMIT = 500;
+
+    function ensureSystemUpdateNotification() {
+      if (!state.user || !state.data) return;
+      state.data.notifications = Array.isArray(state.data.notifications) ? state.data.notifications : [];
+      const markerId = `sys_update_${APP_VERSION_LABEL}`;
+      if (!state.data.notifications.some((n) => n.id === markerId)) {
+        state.data.notifications.unshift({
+          id: markerId,
+          type: 'update',
+          title: `🎉 Mèo Lười ${APP_VERSION_LABEL} vừa được cập nhật!`,
+          message: `Phiên bản ${APP_VERSION_LABEL} đã sẵn sàng với các nâng cấp mới: In phiếu học phí riêng cho từng lớp, Ghi chú phương pháp Cornell Note, Vision Board (Bảng tầm nhìn mục tiêu) và mục giới thiệu cập nhật trong Cài đặt.`,
+          createdAt: fmtVN(todayStr()),
+          read: false,
+        });
+        persistModule('notifications');
+      }
+    }
+// ... existing code ... -->
